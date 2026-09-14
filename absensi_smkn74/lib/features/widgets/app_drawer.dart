@@ -1,0 +1,193 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import '../../features/attendance/attendance_history_screen.dart';
+import '../../features/attendance/scan_qr_screen.dart';
+import '../../features/profile/account_settings_screen.dart';
+import '../../features/profile/student_qr_card_screen.dart';
+import '../../features/auth/login_screen.dart';
+import 'profile_avatar.dart';
+
+class AppDrawer extends StatelessWidget {
+  final Map<String, dynamic> userData;
+  final String role;
+  final File? profileImage;
+  final Function(String newAvatarUrl)? onAvatarUpdated;
+
+  const AppDrawer({
+    super.key,
+    required this.userData,
+    required this.role,
+    this.profileImage,
+    this.onAvatarUpdated,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Color headerColor;
+
+    if (role == 'guru') {
+      headerColor = const Color(0xFF059669);
+    } else if (role == 'admin') {
+      headerColor = const Color(0xFFDC2626);
+    } else {
+      headerColor = const Color(0xFF1E3A8A);
+    }
+
+    final String className = userData['class_name']?.toString() ?? 'XII RPL 1';
+    final String? avatarUrl = userData['avatar_url']?.toString();
+
+    return Drawer(
+      child: Column(
+        children: [
+          UserAccountsDrawerHeader(
+            decoration: BoxDecoration(color: headerColor),
+            currentAccountPicture: ProfileAvatar(
+              imageUrl: avatarUrl,
+              localFile: profileImage,
+              radius: 32,
+              backgroundColor: Colors.white24,
+              iconColor: Colors.white70,
+            ),
+            accountName: Text(
+              userData['name']?.toString() ?? 'Pengguna',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            accountEmail: Text(
+              role == 'siswa'
+                  ? 'NIS: ${userData['nis_nip'] ?? '-'} • $className'
+                  : 'NIP: ${userData['nis_nip'] ?? '-'} • ${role.toUpperCase()}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.white70,
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.dashboard_rounded),
+                  title: const Text('Beranda / Dashboard'),
+                  onTap: () => Navigator.pop(context),
+                ),
+                if (role == 'siswa') ...[
+                  ListTile(
+                    leading: const Icon(Icons.qr_code_scanner_rounded),
+                    title: const Text('Absen Masuk (Scan QR)'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ScanQrScreen(userData: userData),
+                        ),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.qr_code_rounded),
+                    title: const Text('Kartu QR Digital Saya'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => StudentQrCardScreen(userData: userData),
+                        ),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.history_rounded),
+                    title: const Text('Riwayat Absensi Saya'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AttendanceHistoryScreen(userData: userData),
+                        ),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.note_add_rounded),
+                    title: const Text('Pengajuan Izin / Sakit'),
+                    onTap: () => Navigator.pop(context),
+                  ),
+                ],
+                if (role == 'guru') ...[
+                  ListTile(
+                    leading: const Icon(Icons.qr_code_2_rounded),
+                    title: const Text('Generate QR Code Kelas'),
+                    onTap: () => Navigator.pop(context),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.fact_check_rounded),
+                    title: const Text('Rekap Absensi Siswa'),
+                    onTap: () => Navigator.pop(context),
+                  ),
+                ],
+                if (role == 'admin') ...[
+                  ListTile(
+                    leading: const Icon(Icons.people_alt_rounded),
+                    title: const Text('Kelola Data Users'),
+                    onTap: () => Navigator.pop(context),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.class_rounded),
+                    title: const Text('Kelola Data Kelas'),
+                    onTap: () => Navigator.pop(context),
+                  ),
+                ],
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.settings_rounded),
+                  title: const Text('Pengaturan Akun'),
+                  onTap: () async {
+                    Navigator.pop(context);
+                    final result = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AccountSettingsScreen(
+                          userData: userData,
+                          onAvatarUpdated: (newAvatarUrl) {
+                            userData['avatar_url'] = newAvatarUrl;
+                            onAvatarUpdated?.call(newAvatarUrl);
+                          },
+                        ),
+                      ),
+                    );
+                    if (result is String && result.isNotEmpty) {
+                      userData['avatar_url'] = result;
+                      onAvatarUpdated?.call(result);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+            title: const Text(
+              'Keluar (Logout)',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+            onTap: () {
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+                (route) => false,
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+}

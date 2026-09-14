@@ -1,0 +1,17 @@
+# Node / Backend
+backend-absensi-smkn74/node_modules/
+backend-absensi-smkn74/.env
+npm-debug.log*
+
+# Flutter / Mobile
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+ios/Flutter/.last_build_id
+.lock
+android/.gradle
+android/local.properties
+**/debug/
+**/release/

@@ -1,0 +1,44 @@
+name: absensi_smkn74
+description: "A application for SMKN 74 Jakarta attendance system."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # QR Code Generation & Capture
+  qr_flutter: ^4.1.0
+  widgets_to_image: ^0.0.2
+
+  # Save to Gallery & Printing/PDF Features
+  gal: ^2.3.0
+  pdf: ^3.10.8
+  printing: ^5.13.0
+
+  # UI & Utility Packages
+  cupertino_icons: ^1.0.8
+  dio: ^5.11.1
+  http: ^1.1.0
+  connectivity_plus: ^7.3.1
+  device_info_plus: ^13.2.0
+  safe_device: ^1.4.1
+
+  # Attendance Features (QR & Camera & Location)
+  mobile_scanner: ^7.4.0
+  geolocator: ^14.0.3
+  camera: ^0.12.1
+  image_picker: ^1.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
