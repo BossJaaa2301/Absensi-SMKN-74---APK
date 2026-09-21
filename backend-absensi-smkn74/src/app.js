@@ -1,4 +1,4 @@
-//(Mengatur Middleware Utama, Proxy MinIO, dan Penggabungan Routes)
+// (Mengatur Middleware Utama, Proxy MinIO, dan Penggabungan Routes)
 
 const express = require('express');
 const cors = require('cors');
@@ -9,6 +9,8 @@ const { s3Client, bucketName, minioInternalEndpoint, publicDomain } = require('.
 const authRoutes = require('./routes/auth.routes');
 const attendanceRoutes = require('./routes/attendance.routes');
 const userRoutes = require('./routes/user.routes');
+const leaveRoutes = require('./routes/leave.routes'); 
+const apiRoutes = require('./routes/api'); 
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
@@ -19,7 +21,7 @@ app.use(express.json());
 // ======================================================
 // PROXY FILE MINIO
 // ======================================================
-const bucketFileRegex = new RegExp(`^/${bucketName}/(avatars|selfies)/(.+)$`);
+const bucketFileRegex = new RegExp(`^/${bucketName}/(avatars|selfies|leaves)/(.+)$`);
 app.get(bucketFileRegex, async (req, res) => {
   try {
     const match = req.path.match(bucketFileRegex);
@@ -42,6 +44,7 @@ app.get(bucketFileRegex, async (req, res) => {
     const contentTypes = {
       '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
       '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.svg': 'image/svg+xml',
+      '.pdf': 'application/pdf',
     };
 
     res.setHeader('Content-Type', response.ContentType || contentTypes[extension] || 'application/octet-stream');
@@ -78,6 +81,11 @@ app.get('/', async (req, res) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/users', userRoutes);
+
+// Diubah ke /api/v1 agar endpoint /leave-permit/submit dan /admin/leave-permits terbaca secara akurat sesuai router file leave.routes.js
+app.use('/api/v1', leaveRoutes); 
+
+app.use('/api/v1', apiRoutes); 
 
 // ======================================================
 // GLOBAL ERROR HANDLER

@@ -150,8 +150,8 @@ class _StudentQrCardScreenState extends State<StudentQrCardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String className = widget.userData['class_name'] ?? 'XII RPL 1';
-    final String major = widget.userData['major'] ?? 'Rekayasa Perangkat Lunak';
+    // Mengambil data murni dari database secara dinamis (tanpa hardcode jurusan lain)
+    final String className = widget.userData['class_name'] ?? 'Kelas Siswa';
 
     // Format Data JSON unik milik siswa untuk QR Code
     final String qrData = jsonEncode({
@@ -236,7 +236,7 @@ class _StudentQrCardScreenState extends State<StudentQrCardScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'NIS: ${widget.userData['nis_nip'] ?? '12345'}',
+                        'NIS: ${widget.userData['nis_nip'] ?? '17230096'}',
                         style: const TextStyle(
                           fontSize: 14,
                           color: Color(0xFF64748B),
@@ -245,15 +245,15 @@ class _StudentQrCardScreenState extends State<StudentQrCardScreen> {
                       ),
                       const SizedBox(height: 10),
 
-                      // Badge Kelas
+                      // Badge Kelas Dinamis Murni dari Database (Tanpa "Rekayasa Perangkat Lunak")
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
                           color: const Color(0xFF1E3A8A).withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          '$className • $major',
+                          className, // Contoh hasil: "X Seni Karawitan"
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,

@@ -2,8 +2,8 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import '../../core/network/api_service.dart';
-import '../dashboard/student_dashboard.dart';
-import '../dashboard/admin_dashboard.dart';
+import '../dashboard/siswa/student_dashboard.dart';
+import '../dashboard/admin/admin_dashboard.dart';
 import '../dashboard/teacher_dashboard.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -70,13 +70,15 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final Map<String, dynamic> userData = Map<String, dynamic>.from(rawUserData);
+      
+      // Mengambil dan menormalisasi role dari database (siswa, guru, atau admin)
       final String role = userData['role']?.toString().toLowerCase() ?? 'siswa';
 
       Widget targetDashboard;
-      if (role == 'guru') {
-        targetDashboard = TeacherDashboard(userData: userData);
-      } else if (role == 'admin') {
+      if (role == 'admin') {
         targetDashboard = AdminDashboard(userData: userData);
+      } else if (role == 'guru') {
+        targetDashboard = TeacherDashboard(userData: userData);
       } else {
         targetDashboard = StudentDashboard(userData: userData);
       }

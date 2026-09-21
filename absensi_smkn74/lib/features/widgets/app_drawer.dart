@@ -4,6 +4,7 @@ import '../../features/attendance/attendance_history_screen.dart';
 import '../../features/attendance/scan_qr_screen.dart';
 import '../../features/profile/account_settings_screen.dart';
 import '../../features/profile/student_qr_card_screen.dart';
+import '../../features/leave_permit/leave_permit_screen.dart'; // <--- Impor fitur Leave Permit
 import '../../features/auth/login_screen.dart';
 import 'profile_avatar.dart';
 
@@ -109,16 +110,26 @@ class AppDrawer extends StatelessWidget {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => AttendanceHistoryScreen(userData: userData),
+                          builder: (_) => AttendanceScreen(userData: userData),
                         ),
                       );
                     },
                   ),
+                  // === BAGIAN INI YANG DIPERBARUI AGAR BISA DIBUKA ===
                   ListTile(
                     leading: const Icon(Icons.note_add_rounded),
                     title: const Text('Pengajuan Izin / Sakit'),
-                    onTap: () => Navigator.pop(context),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => LeavePermitScreen(userData: userData),
+                        ),
+                      );
+                    },
                   ),
+                  // ==================================================
                 ],
                 if (role == 'guru') ...[
                   ListTile(

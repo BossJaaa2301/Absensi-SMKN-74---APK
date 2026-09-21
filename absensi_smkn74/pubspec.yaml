@@ -33,6 +33,7 @@ dependencies:
   geolocator: ^14.0.3
   camera: ^0.12.1
   image_picker: ^1.2.1
+  file_picker: ^12.3.0
 
 dev_dependencies:
   flutter_test:

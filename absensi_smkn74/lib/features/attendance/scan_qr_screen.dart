@@ -1,16 +1,19 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/network/api_service.dart';
 
 class ScanQrScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
+  final bool isCheckOut; // PARAMETER: Penanda apakah ini absen keluar (pulang)
 
-  const ScanQrScreen({super.key, required this.userData});
+  const ScanQrScreen({
+    super.key, 
+    required this.userData, 
+    this.isCheckOut = false, // Default false (Absen Masuk)
+  });
 
   @override
   State<ScanQrScreen> createState() => _ScanQrScreenState();
@@ -18,7 +21,6 @@ class ScanQrScreen extends StatefulWidget {
 
 class _ScanQrScreenState extends State<ScanQrScreen> {
   final ApiService _apiService = ApiService();
-  final ImagePicker _picker = ImagePicker();
   bool _isProcessing = false;
   MobileScannerController cameraController = MobileScannerController();
 
@@ -67,7 +69,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     return position;
   }
 
-  // 2. Fungsi Memproses Hasil Scan QR + GPS Radius + Selfie + Send Backend
+  // 2. Fungsi Memproses Hasil Scan QR + GPS Radius + Send Backend (Masuk atau Keluar)
   Future<void> _processStudentCheckIn(String rawQrValue) async {
     if (_isProcessing) return;
     setState(() => _isProcessing = true);
@@ -93,6 +95,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
 
       dynamic rawId = studentData['user_id'] ?? studentData['id'] ?? 1;
       int studentId = int.tryParse(rawId.toString()) ?? 1;
+      int? classId = int.tryParse(studentData['class_id']?.toString() ?? '') ?? widget.userData['class_id'];
 
       // 2.2. Ambil Posisi GPS Perangkat + Cek Fake GPS
       Position position = await _getCurrentLocation().timeout(
@@ -112,11 +115,9 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
       double gpsAccuracy = position.accuracy;
       double effectiveDistance = rawDistance;
 
-      // Jika jarak fisik sedikit melewati 120m akibat interferensi tembok/atap indoor,
-      // tetapi dikompensasi oleh margin akurasi HP, sistem mengizinkan absensi.
       if (rawDistance > AppConstants.maxRadiusMeters &&
           (rawDistance - gpsAccuracy) <= AppConstants.maxRadiusMeters) {
-        effectiveDistance = AppConstants.maxRadiusMeters - 1.0; // Masuk ke batas radius toleransi
+        effectiveDistance = AppConstants.maxRadiusMeters - 1.0; 
       }
 
       // Validasi Radius Rigit
@@ -126,40 +127,28 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
         );
       }
 
-      // 2.5. Ambil Foto Selfie Siswa (Kompresi Ringan 50% & Width 800px)
-      final XFile? photo = await _picker.pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: CameraDevice.front,
-        imageQuality: 50,
-        maxWidth: 800,
-      );
+      // 2.5. Kirim Payload JSON ke Backend (Atribut 'notes' dihapus untuk menghindari error Unknown column 'notes')
+      final Map<String, dynamic> payload = {
+        'user_id': studentId,
+        'class_id': classId,
+        'status': 'hadir',
+        'latitude': position.latitude.toString(),
+        'longitude': position.longitude.toString(),
+        'distance_meters': effectiveDistance,
+        'device_id': 'SCANNER_DEVICE_APP',
+      };
 
-      if (photo == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Absensi Dibatalkan! Foto selfie wajib diambil sebagai bukti.'),
-              backgroundColor: Colors.orangeAccent,
-            ),
-          );
+      // PEMANGGILAN API DINAMIS: Berdasarkan mode isCheckOut (Masuk atau Keluar)
+      final response = widget.isCheckOut
+          ? await _apiService.submitAttendanceOut(payload)
+          : await _apiService.submitAttendance(payload);
+
+      if (mounted) {
+        if (response.data != null && response.data['success'] == true) {
+          _showSuccessDialog(); 
+        } else {
+          throw Exception(response.data['message'] ?? 'Gagal mencatat absensi di server.');
         }
-        return;
-      }
-
-      File selfieFile = File(photo.path);
-
-      // 2.6. Kirim Payload ke Backend Node.js
-      final response = await _apiService.checkIn(
-        userId: studentId,
-        latitude: position.latitude,
-        longitude: position.longitude,
-        distanceMeters: effectiveDistance,
-        deviceId: 'SCANNER_DEVICE_APP',
-        selfieFile: selfieFile,
-      );
-
-      if (mounted && response.data['success'] == true) {
-        _showSuccessDialog(); // Tampilkan Pop-Up Ceklis SweetAlert
       }
     } catch (e) {
       if (mounted) {
@@ -170,7 +159,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     }
   }
 
-  // 3. Pop-Up SweetAlert Ceklis Berhasil (Minimalis Tanpa Detail Text)
+  // 3. Pop-Up SweetAlert Ceklis Berhasil
   void _showSuccessDialog() {
     showDialog(
       context: context,
@@ -182,7 +171,6 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Icon Ceklis Hijau Bergaya SweetAlert
               Container(
                 width: 72,
                 height: 72,
@@ -220,7 +208,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
                   ),
                   onPressed: () {
                     Navigator.pop(context); // Tutup Dialog
-                    cameraController.start(); // Rescan Otomatis
+                    Navigator.pop(context, true); // Kirim sinyal true ke dashboard
                   },
                   child: const Text(
                     'OK',
@@ -266,10 +254,10 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () {
-              Navigator.pop(context);
-              cameraController.start();
+              Navigator.pop(context); // Tutup Dialog Error
+              Navigator.pop(context, true); // Kirim sinyal true agar dashboard melakukan refresh
             },
-            child: const Text('Scan Berikutnya', style: TextStyle(color: Colors.white)),
+            child: const Text('OK / Kembali', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -284,10 +272,15 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Judul dan warna AppBar/bingkai menyesuaikan mode (Masuk atau Keluar)
+    final String appBarTitle = widget.isCheckOut ? 'Scanner Absen Keluar (Pulang)' : 'Scanner Absen Masuk';
+    final Color primaryColor = widget.isCheckOut ? Colors.orange.shade900 : const Color(0xFF1E3A8A);
+    final Color borderColor = widget.isCheckOut ? Colors.orange : Colors.amber;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Scanner QR Absensi Siswa', style: TextStyle(color: Colors.white, fontSize: 18)),
-        backgroundColor: const Color(0xFF1E3A8A),
+        title: Text(appBarTitle, style: const TextStyle(color: Colors.white, fontSize: 18)),
+        backgroundColor: primaryColor,
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Stack(
@@ -313,7 +306,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
               width: 260,
               height: 260,
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.amber, width: 3),
+                border: Border.all(color: borderColor, width: 3),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Align(

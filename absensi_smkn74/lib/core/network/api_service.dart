@@ -1,7 +1,6 @@
 import 'dart:io';
-
 import 'package:dio/dio.dart';
-
+import 'package:flutter/foundation.dart';
 import '../constants/app_constants.dart';
 
 class ApiService {
@@ -14,42 +13,40 @@ class ApiService {
         connectTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 30),
         sendTimeout: const Duration(seconds: 60),
-
         headers: {
           'Accept': 'application/json',
           'ngrok-skip-browser-warning': 'true',
           'Cache-Control': 'no-cache',
           'Pragma': 'no-cache',
         },
-
         validateStatus: (status) {
           return status != null && status >= 200 && status < 500;
         },
       ),
     );
 
-    // Debug interceptor
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          print('================ API REQUEST ================');
-          print('${options.method} ${options.uri}');
-          print('Headers: ${options.headers}');
+          debugPrint('================ API REQUEST ================');
+          debugPrint('${options.method} ${options.uri}');
+          debugPrint('Headers: ${options.headers}');
+          debugPrint('Query: ${options.queryParameters}');
           handler.next(options);
         },
         onResponse: (response, handler) {
-          print('================ API RESPONSE ================');
-          print('Status: ${response.statusCode}');
-          print('URL: ${response.requestOptions.uri}');
-          print('Data: ${response.data}');
+          debugPrint('================ API RESPONSE ================');
+          debugPrint('Status: ${response.statusCode}');
+          debugPrint('URL: ${response.requestOptions.uri}');
+          debugPrint('Data: ${response.data}');
           handler.next(response);
         },
         onError: (error, handler) {
-          print('================ API ERROR ================');
-          print('URL: ${error.requestOptions.uri}');
-          print('Status: ${error.response?.statusCode}');
-          print('Data: ${error.response?.data}');
-          print('Message: ${error.message}');
+          debugPrint('================ API ERROR ================');
+          debugPrint('URL: ${error.requestOptions.uri}');
+          debugPrint('Status: ${error.response?.statusCode}');
+          debugPrint('Data: ${error.response?.data}');
+          debugPrint('Message: ${error.message}');
           handler.next(error);
         },
       ),
@@ -65,44 +62,42 @@ class ApiService {
     String fallbackMessage,
   ) {
     try {
-      if (e.response?.data != null) {
-        final data = e.response!.data;
+      final data = e.response?.data;
 
-        if (data is Map) {
-          if (data['message'] != null) {
-            return data['message'].toString();
-          }
+      if (data is Map) {
+        if (data['message'] != null) {
+          return data['message'].toString();
+        }
 
-          if (data['error'] != null) {
-            return data['error'].toString();
-          }
+        if (data['error'] != null) {
+          return data['error'].toString();
+        }
 
-          if (data['errors'] is Map) {
-            final errors = data['errors'] as Map;
+        if (data['errors'] is Map) {
+          final errors = data['errors'] as Map;
 
-            if (errors.isNotEmpty) {
-              final firstValue = errors.values.first;
+          if (errors.isNotEmpty) {
+            final firstValue = errors.values.first;
 
-              if (firstValue is List && firstValue.isNotEmpty) {
-                return firstValue.first.toString();
-              }
-
-              return firstValue.toString();
+            if (firstValue is List && firstValue.isNotEmpty) {
+              return firstValue.first.toString();
             }
+
+            return firstValue.toString();
           }
         }
+      }
 
-        if (data is List && data.isNotEmpty) {
-          final first = data.first;
+      if (data is List && data.isNotEmpty) {
+        final first = data.first;
 
-          if (first is Map && first['message'] != null) {
-            return first['message'].toString();
-          }
+        if (first is Map && first['message'] != null) {
+          return first['message'].toString();
         }
+      }
 
-        if (data is String && data.isNotEmpty) {
-          return data;
-        }
+      if (data is String && data.isNotEmpty) {
+        return data;
       }
 
       if (e.message != null && e.message!.isNotEmpty) {
@@ -129,8 +124,36 @@ class ApiService {
     return null;
   }
 
+  int _toInt(dynamic value) {
+    if (value is int) return value;
+
+    if (value is double) {
+      return value.toInt();
+    }
+
+    if (value is num) {
+      return value.toInt();
+    }
+
+    return int.tryParse(value?.toString() ?? '0') ?? 0;
+  }
+
   // ============================================================
-  // HELPER MENCARI AVATAR URL
+  // HELPER CACHE BUSTER
+  // ============================================================
+
+  String addCacheBuster(String url) {
+    if (url.trim().isEmpty) {
+      return url;
+    }
+
+    final separator = url.contains('?') ? '&' : '?';
+
+    return '$url${separator}t=${DateTime.now().millisecondsSinceEpoch}';
+  }
+
+  // ============================================================
+  // HELPER AVATAR
   // ============================================================
 
   String? extractAvatarUrl(dynamic data) {
@@ -141,28 +164,12 @@ class ApiService {
         return null;
       }
 
-      // --------------------------------------------------------
-      // Kemungkinan response:
-      //
-      // {
-      //   "avatar_url": "https://..."
-      // }
-      // --------------------------------------------------------
-
       final directAvatar = root['avatar_url'];
 
       if (directAvatar != null &&
           directAvatar.toString().trim().isNotEmpty) {
         return directAvatar.toString().trim();
       }
-
-      // --------------------------------------------------------
-      // Kemungkinan:
-      //
-      // {
-      //   "avatar": "https://..."
-      // }
-      // --------------------------------------------------------
 
       final directAvatar2 = root['avatar'];
 
@@ -171,18 +178,7 @@ class ApiService {
         return directAvatar2.toString().trim();
       }
 
-      // --------------------------------------------------------
-      // Kemungkinan:
-      //
-      // {
-      //   "data": {
-      //      "avatar_url": "https://..."
-      //   }
-      // }
-      // --------------------------------------------------------
-
       final dataField = root['data'];
-
       final dataMap = _findMap(dataField);
 
       if (dataMap != null) {
@@ -200,7 +196,6 @@ class ApiService {
           return avatar2.toString().trim();
         }
 
-        // nested user
         final user = _findMap(dataMap['user']);
 
         if (user != null) {
@@ -210,18 +205,15 @@ class ApiService {
               userAvatar.toString().trim().isNotEmpty) {
             return userAvatar.toString().trim();
           }
+
+          final userAvatar2 = user['avatar'];
+
+          if (userAvatar2 != null &&
+              userAvatar2.toString().trim().isNotEmpty) {
+            return userAvatar2.toString().trim();
+          }
         }
       }
-
-      // --------------------------------------------------------
-      // Kemungkinan:
-      //
-      // {
-      //   "user": {
-      //      "avatar_url": "https://..."
-      //   }
-      // }
-      // --------------------------------------------------------
 
       final user = _findMap(root['user']);
 
@@ -241,24 +233,61 @@ class ApiService {
         }
       }
     } catch (e) {
-      print('Gagal membaca avatar URL: $e');
+      debugPrint('Gagal membaca avatar URL: $e');
     }
 
     return null;
   }
 
   // ============================================================
-  // HELPER CACHE BUSTER
+  // HELPER MENCARI DATA SUMMARY
   // ============================================================
 
-  String addCacheBuster(String url) {
-    if (url.trim().isEmpty) {
-      return url;
+  Map<String, dynamic>? _extractSummaryData(dynamic responseData) {
+    final root = _findMap(responseData);
+
+    if (root == null) {
+      return null;
     }
 
-    final separator = url.contains('?') ? '&' : '?';
+    if (_containsSummaryKey(root)) {
+      return root;
+    }
 
-    return '$url${separator}t=${DateTime.now().millisecondsSinceEpoch}';
+    final dataMap = _findMap(root['data']);
+
+    if (dataMap != null && _containsSummaryKey(dataMap)) {
+      return dataMap;
+    }
+
+    final resultMap = _findMap(root['result']);
+
+    if (resultMap != null && _containsSummaryKey(resultMap)) {
+      return resultMap;
+    }
+
+    final summaryMap = _findMap(root['summary']);
+
+    if (summaryMap != null && _containsSummaryKey(summaryMap)) {
+      return summaryMap;
+    }
+
+    return null;
+  }
+
+  bool _containsSummaryKey(Map<String, dynamic> map) {
+    const possibleKeys = [
+      'hadir',
+      'izin',
+      'sakit',
+      'alpha',
+      'alpa',
+      'absen',
+      'tidak_hadir',
+      'tidak_hadir_count',
+    ];
+
+    return possibleKeys.any(map.containsKey);
   }
 
   // ============================================================
@@ -290,8 +319,54 @@ class ApiService {
   }
 
   // ============================================================
-  // 2. CHECK-IN ABSENSI
+  // 2. CHECK-IN & CHECK-OUT ABSENSI
   // ============================================================
+
+  Future<Response> submitAttendance(
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _dio.post(
+        '/attendance/check-in',
+        data: payload,
+        options: Options(
+          contentType: 'application/json',
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+
+      return response;
+    } on DioException catch (e) {
+      throw _parseErrorMessage(
+        e,
+        'Gagal melakukan absensi.',
+      );
+    }
+  }
+
+  Future<Response> submitAttendanceOut(
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _dio.post(
+        '/attendance/check-out',
+        data: payload,
+        options: Options(
+          contentType: 'application/json',
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+
+      return response;
+    } on DioException catch (e) {
+      throw _parseErrorMessage(
+        e,
+        'Gagal melakukan absen keluar.',
+      );
+    }
+  }
 
   Future<Response> checkIn({
     required int userId,
@@ -299,33 +374,20 @@ class ApiService {
     required double longitude,
     required double distanceMeters,
     required String deviceId,
-    required File selfieFile,
-    String? addressText,
+    int? classId,
   }) async {
     try {
-      final fileName = selfieFile.path.split(Platform.pathSeparator).last;
-
-      final formData = FormData.fromMap({
-        'user_id': userId,
-        'latitude': latitude,
-        'longitude': longitude,
-        'distance_meters': distanceMeters,
-        'device_id': deviceId,
-        'address_text': addressText ??
-            'Jl. Moch. Kahfi II, RT.11/RW.8, Srengseng Sawah, Jagakarsa, Jakarta Selatan',
-        'selfie': await MultipartFile.fromFile(
-          selfieFile.path,
-          filename: fileName,
-        ),
-      });
-
       final response = await _dio.post(
         '/attendance/check-in',
-        data: formData,
-        options: Options(
-          sendTimeout: const Duration(seconds: 60),
-          receiveTimeout: const Duration(seconds: 60),
-        ),
+        data: {
+          'user_id': userId,
+          if (classId != null) 'class_id': classId,
+          'latitude': latitude.toString(),
+          'longitude': longitude.toString(),
+          'distance_meters': distanceMeters,
+          'device_id': deviceId,
+          'status': 'hadir',
+        },
       );
 
       return response;
@@ -347,6 +409,17 @@ class ApiService {
     try {
       final response = await _dio.get(
         '/attendance/history/$userId',
+        queryParameters: {
+          '_t': DateTime.now().millisecondsSinceEpoch,
+        },
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'ngrok-skip-browser-warning': 'true',
+          },
+        ),
       );
 
       return response;
@@ -355,6 +428,101 @@ class ApiService {
         e,
         'Gagal mengambil data riwayat absensi.',
       );
+    }
+  }
+
+  // ============================================================
+  // 3.1 RINGKASAN KEHADIRAN BULAN INI
+  // ============================================================
+
+  Future<Map<String, dynamic>> getAttendanceSummary(
+    String userId,
+  ) async {
+    try {
+      final response = await _dio.get(
+        '/attendance/summary/$userId',
+        queryParameters: {
+          '_t': DateTime.now().millisecondsSinceEpoch,
+        },
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'ngrok-skip-browser-warning': 'true',
+          },
+        ),
+      );
+
+      debugPrint('================ SUMMARY RESPONSE ================');
+      debugPrint('Status: ${response.statusCode}');
+      debugPrint('URL: ${response.requestOptions.uri}');
+      debugPrint('Raw Data: ${response.data}');
+
+      if (response.statusCode == 200 && response.data != null) {
+        final summaryMap = _extractSummaryData(response.data);
+
+        if (summaryMap != null) {
+          final hadir = _toInt(summaryMap['hadir']);
+          final izin = _toInt(summaryMap['izin']);
+          final sakit = _toInt(summaryMap['sakit']);
+          final alpha = _toInt(
+            summaryMap['alpha'] ??
+                summaryMap['alpa'] ??
+                summaryMap['absen'] ??
+                summaryMap['tidak_hadir'] ??
+                summaryMap['tidak_hadir_count'],
+          );
+
+          final result = {
+            'hadir': hadir,
+            'izin': izin,
+            'sakit': sakit,
+            'alpha': alpha,
+          };
+
+          debugPrint('================ SUMMARY PARSED ================');
+          debugPrint('Hadir : $hadir');
+          debugPrint('Izin  : $izin');
+          debugPrint('Sakit : $sakit');
+          debugPrint('Alpha : $alpha');
+
+          return result;
+        }
+
+        debugPrint(
+          'PERINGATAN: Struktur response summary tidak dikenali.',
+        );
+      }
+
+      return {
+        'hadir': 0,
+        'izin': 0,
+        'sakit': 0,
+        'alpha': 0,
+      };
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal mengambil ringkasan kehadiran: ${e.message}',
+      );
+
+      return {
+        'hadir': 0,
+        'izin': 0,
+        'sakit': 0,
+        'alpha': 0,
+      };
+    } catch (e) {
+      debugPrint(
+        'Error parsing ringkasan kehadiran: $e',
+      );
+
+      return {
+        'hadir': 0,
+        'izin': 0,
+        'sakit': 0,
+        'alpha': 0,
+      };
     }
   }
 
@@ -422,21 +590,12 @@ class ApiService {
   }) async {
     try {
       if (!await imageFile.exists()) {
-        throw Exception(
-          'File foto tidak ditemukan.',
-        );
+        throw Exception('File foto tidak ditemukan.');
       }
 
       final fileName = imageFile.path.split(
         Platform.pathSeparator,
       ).last;
-
-      print('============================================');
-      print('UPLOAD FOTO PROFIL');
-      print('User ID : $userId');
-      print('File    : ${imageFile.path}');
-      print('Name    : $fileName');
-      print('============================================');
 
       final formData = FormData.fromMap({
         'user_id': userId,
@@ -452,7 +611,6 @@ class ApiService {
         options: Options(
           sendTimeout: const Duration(seconds: 60),
           receiveTimeout: const Duration(seconds: 60),
-
           headers: {
             'Accept': 'application/json',
             'ngrok-skip-browser-warning': 'true',
@@ -461,90 +619,40 @@ class ApiService {
         ),
       );
 
-      print('============================================');
-      print('UPLOAD BERHASIL');
-      print('STATUS : ${response.statusCode}');
-      print('DATA   : ${response.data}');
-      print('============================================');
-
-      /*
-       * Jangan hanya mengandalkan response upload.
-       *
-       * Beberapa backend hanya mengembalikan:
-       *
-       * {
-       *   "success": true,
-       *   "message": "Foto berhasil diperbarui"
-       * }
-       *
-       * sehingga avatar_url tidak ada.
-       *
-       * Karena itu kita ambil profil terbaru setelah upload.
-       */
-
-      String? uploadedAvatar =
-          extractAvatarUrl(response.data);
+      String? uploadedAvatar = extractAvatarUrl(
+        response.data,
+      );
 
       if (uploadedAvatar != null &&
           uploadedAvatar.isNotEmpty) {
-        uploadedAvatar = addCacheBuster(
-          uploadedAvatar,
-        );
-
-        print(
-          'Avatar dari response upload: $uploadedAvatar',
-        );
+        uploadedAvatar = addCacheBuster(uploadedAvatar);
       }
 
-      /*
-       * Ambil profil terbaru dari server.
-       */
       try {
-        final profileResponse =
-            await getUserProfile(userId);
+        final profileResponse = await getUserProfile(userId);
 
-        print(
-          'Profil setelah upload: ${profileResponse.data}',
-        );
-
-        final latestAvatar =
-            extractAvatarUrl(
+        final latestAvatar = extractAvatarUrl(
           profileResponse.data,
         );
 
         if (latestAvatar != null &&
             latestAvatar.isNotEmpty) {
-          final cacheBustedAvatar =
-              addCacheBuster(latestAvatar);
-
-          print(
-            'Avatar terbaru dari profile: '
-            '$cacheBustedAvatar',
+          final cacheBustedAvatar = addCacheBuster(
+            latestAvatar,
           );
 
-          /*
-           * Gabungkan response profile terbaru
-           * ke response upload supaya AccountSettingsScreen
-           * bisa langsung membaca avatar_url.
-           */
-          final responseData =
-              _findMap(response.data);
+          final responseData = _findMap(response.data);
 
           if (responseData != null) {
-            responseData['avatar_url'] =
-                cacheBustedAvatar;
-
+            responseData['avatar_url'] = cacheBustedAvatar;
             responseData['success'] = true;
 
             if (responseData['data'] is Map) {
-              final dataMap =
-                  Map<String, dynamic>.from(
+              final dataMap = Map<String, dynamic>.from(
                 responseData['data'],
               );
 
-              dataMap['avatar_url'] =
-                  cacheBustedAvatar;
-
+              dataMap['avatar_url'] = cacheBustedAvatar;
               responseData['data'] = dataMap;
             }
           }
@@ -552,43 +660,37 @@ class ApiService {
           return response;
         }
       } catch (e) {
-        print(
+        debugPrint(
           'Gagal mengambil profil setelah upload: $e',
         );
       }
 
-      /*
-       * Jika GET profile gagal tetapi upload response
-       * punya avatar URL, gunakan URL tersebut.
-       */
       if (uploadedAvatar != null &&
           uploadedAvatar.isNotEmpty) {
-        final responseData =
-            _findMap(response.data);
+        final responseData = _findMap(response.data);
 
         if (responseData != null) {
-          responseData['avatar_url'] =
-              uploadedAvatar;
-
+          responseData['avatar_url'] = uploadedAvatar;
           responseData['success'] = true;
+
+          if (responseData['data'] is Map) {
+            final dataMap = Map<String, dynamic>.from(
+              responseData['data'],
+            );
+
+            dataMap['avatar_url'] = uploadedAvatar;
+            responseData['data'] = dataMap;
+          }
         }
       }
 
       return response;
     } on DioException catch (e) {
-      print(
-        'UPLOAD FOTO ERROR: ${e.response?.data}',
-      );
-
       throw _parseErrorMessage(
         e,
         'Gagal mengunggah foto profil.',
       );
     } catch (e) {
-      print(
-        'UPLOAD FOTO ERROR: $e',
-      );
-
       rethrow;
     }
   }
@@ -622,6 +724,445 @@ class ApiService {
         e,
         'Gagal mengambil data profil terbaru.',
       );
+    }
+  }
+
+  // ============================================================
+  // 7. PENGAJUAN IZIN / SAKIT
+  // ============================================================
+
+  Future<Response> submitLeavePermit({
+    required String userId,
+    required String type,
+    required String date,
+    required String reason,
+    File? attachmentFile,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'user_id': userId,
+        'type': type,
+        'date': date,
+        'reason': reason,
+      });
+
+      if (attachmentFile != null) {
+        final fileName = attachmentFile.path.split(
+          Platform.pathSeparator,
+        ).last;
+
+        formData.files.add(
+          MapEntry(
+            'attachment',
+            await MultipartFile.fromFile(
+              attachmentFile.path,
+              filename: fileName,
+            ),
+          ),
+        );
+      }
+
+      final response = await _dio.post(
+        '/leave-permit/submit',
+        data: formData,
+        options: Options(
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+
+      return response;
+    } on DioException catch (e) {
+      throw _parseErrorMessage(
+        e,
+        'Gagal mengirim pengajuan izin/sakit.',
+      );
+    }
+  }
+
+  Future<List<dynamic>> getStudentLeavePermits(
+    String userId,
+  ) async {
+    try {
+      final response = await _dio.get(
+        '/leave-permit/student/$userId',
+        queryParameters: {
+          '_t': DateTime.now().millisecondsSinceEpoch,
+        },
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'ngrok-skip-browser-warning': 'true',
+          },
+        ),
+      );
+
+      debugPrint('================ LEAVE PERMITS RESPONSE ================');
+      debugPrint('Status: ${response.statusCode}');
+      debugPrint('Data: ${response.data}');
+
+      if (response.statusCode == 200 && response.data != null) {
+        final data = response.data;
+
+        if (data is Map) {
+          if (data['data'] is List) {
+            return data['data'];
+          }
+          if (data['result'] is List) {
+            return data['result'];
+          }
+          for (var value in data.values) {
+            if (value is List) {
+              return value;
+            }
+          }
+        }
+
+        if (data is List) {
+          return data;
+        }
+      }
+
+      return [];
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal mengambil riwayat izin/sakit siswa: ${e.message}',
+      );
+
+      return [];
+    }
+  }
+
+  // ============================================================
+  // 8. JADWAL KBM BERDASARKAN KELAS (DIPERBARUI DENGAN DEBUG)
+  // ============================================================
+
+  Future<List<dynamic>> getKbmByClass(
+    int classId,
+  ) async {
+    try {
+      debugPrint('🔍 Memanggil API getKbmByClass untuk classId: $classId');
+      
+      final response = await _dio.get(
+        '/kbm/$classId',
+        queryParameters: {
+          '_t': DateTime.now().millisecondsSinceEpoch,
+        },
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'ngrok-skip-browser-warning': 'true',
+          },
+        ),
+      );
+
+      debugPrint('================ KBM RESPONSE ================');
+      debugPrint('Status: ${response.statusCode}');
+      debugPrint('URL: ${response.requestOptions.uri}');
+      debugPrint('Raw Data: ${response.data}');
+
+      if (response.statusCode == 200 && response.data != null) {
+        final data = response.data;
+
+        if (data is Map) {
+          if (data['data'] is List) {
+            final listData = data['data'] as List;
+            debugPrint('✅ Berhasil ekstrak KBM dari field "data": ${listData.length} item');
+            return listData;
+          }
+          if (data['result'] is List) {
+            final listResult = data['result'] as List;
+            debugPrint('✅ Berhasil ekstrak KBM dari field "result": ${listResult.length} item');
+            return listResult;
+          }
+          // Periksa jika ada array/list tersembunyi di dalam map response
+          for (var value in data.values) {
+            if (value is List) {
+              debugPrint('✅ Berhasil ekstrak KBM dari map values: ${value.length} item');
+              return value;
+            }
+          }
+        }
+
+        if (data is List) {
+          debugPrint('✅ Berhasil ekstrak KBM berupa List langsung: ${data.length} item');
+          return data;
+        }
+      }
+
+      debugPrint('⚠️ Warning: Response KBM kosong atau format tidak dikenali.');
+      return [];
+    } on DioException catch (e) {
+      debugPrint(
+        '❌ Gagal mengambil jadwal KBM (DioException): ${e.message} | Status: ${e.response?.statusCode}',
+      );
+      return [];
+    } catch (e) {
+      debugPrint('❌ Gagal mengambil jadwal KBM (Exception umum): $e');
+      return [];
+    }
+  }
+
+  Future<List<dynamic>> getKbmSchedule(
+    int classId,
+  ) async {
+    return await getKbmByClass(classId);
+  }
+
+  // ============================================================
+  // 9. ADMIN: STATISTIK DASHBOARD
+  // ============================================================
+
+  Future<Map<String, dynamic>> getAdminStats() async {
+    try {
+      final response = await _dio.get(
+        '/admin/dashboard-stats',
+      );
+
+      if (response.statusCode == 200 &&
+          response.data != null) {
+        final data = response.data;
+
+        if (data is Map && data['data'] != null) {
+          return Map<String, dynamic>.from(data['data']);
+        }
+      }
+
+      return {
+        'students_count': 0,
+        'classes_count': 0,
+        'schedules_count': 0,
+      };
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal mengambil statistik admin: ${e.message}',
+      );
+
+      return {
+        'students_count': 0,
+        'classes_count': 0,
+        'schedules_count': 0,
+      };
+    }
+  }
+
+  // ============================================================
+  // 10. ADMIN: REKAP ABSENSI PER KELAS
+  // ============================================================
+
+  Future<Response> getAttendanceRecapByClass({
+    required int classId,
+    required String type,
+    required DateTime date,
+  }) async {
+    try {
+      final response = await _dio.get(
+        '/admin/attendance-recap-by-class',
+        queryParameters: {
+          'class_id': classId,
+          'type': type,
+          'date':
+              '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+        },
+      );
+
+      return response;
+    } on DioException catch (e) {
+      throw _parseErrorMessage(
+        e,
+        'Gagal mengambil rekap absensi kelas.',
+      );
+    }
+  }
+
+  // ============================================================
+  // 10.1 ADMIN: DAFTAR PENGAJUAN IZIN / SAKIT PENDING
+  // ============================================================
+
+  Future<List<dynamic>> getPendingLeavePermits() async {
+    try {
+      final response = await _dio.get(
+        '/admin/leave-permits',
+      );
+
+      if (response.statusCode == 200 &&
+          response.data is Map &&
+          response.data['success'] == true) {
+        final list = response.data['data'] ?? [];
+        if (list is List) {
+          return list.where((item) {
+            final status = item['status']?.toString().toLowerCase() ?? '';
+            return status == 'pending';
+          }).toList();
+        }
+      }
+
+      return [];
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal mengambil data pengajuan izin: ${e.message}',
+      );
+
+      return [];
+    }
+  }
+
+  // ============================================================
+  // 10.2 ADMIN: APPROVE / REJECT IZIN / SAKIT
+  // ============================================================
+
+  Future<bool> updateLeavePermitStatus(
+    int permitId,
+    String status,
+  ) async {
+    try {
+      final response = await _dio.put(
+        '/admin/leave-permit/update-status',
+        data: {
+          'permit_id': permitId,
+          'status': status,
+        },
+      );
+
+      return response.statusCode == 200 &&
+          response.data is Map &&
+          response.data['success'] == true;
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal memperbarui status izin: ${e.message}',
+      );
+
+      return false;
+    }
+  }
+
+  // ============================================================
+  // 11. ADMIN: SEMUA KELAS
+  // ============================================================
+
+  Future<List<dynamic>> getAllClasses() async {
+    try {
+      final response = await _dio.get('/classes');
+
+      if (response.statusCode == 200 &&
+          response.data != null) {
+        final responseData = response.data;
+
+        if (responseData is Map &&
+            responseData.containsKey('data')) {
+          final dataField = responseData['data'];
+
+          if (dataField is List) {
+            return dataField;
+          }
+        } else if (responseData is List) {
+          return responseData;
+        }
+      }
+
+      return [];
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal memuat daftar kelas: ${e.message}',
+      );
+
+      return [];
+    }
+  }
+
+  // ============================================================
+  // 12. ADMIN: TAMBAH / UPDATE JADWAL KBM
+  // ============================================================
+
+  Future<bool> createKbmSchedule(
+    Map<String, dynamic> scheduleData,
+  ) async {
+    try {
+      final response = await _dio.post(
+        '/kbm',
+        data: scheduleData,
+      );
+
+      return response.statusCode == 201 ||
+          response.statusCode == 200;
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal menambah/memperbarui jadwal KBM: ${e.message}',
+      );
+
+      return false;
+    }
+  }
+
+  Future<bool> updateKbmSchedule(
+    int scheduleId,
+    Map<String, dynamic> scheduleData,
+  ) async {
+    try {
+      final response = await _dio.put(
+        '/kbm/$scheduleId',
+        data: scheduleData,
+      );
+
+      return response.statusCode == 200 ||
+          response.statusCode == 201;
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal memperbarui jadwal KBM: ${e.message}',
+      );
+
+      return false;
+    }
+  }
+
+  // ============================================================
+  // 13. ADMIN: HAPUS JADWAL KBM
+  // ============================================================
+
+  Future<bool> deleteKbmSchedule(
+    int scheduleId,
+  ) async {
+    try {
+      final response = await _dio.delete(
+        '/kbm/$scheduleId',
+      );
+
+      return response.statusCode == 200;
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal menghapus jadwal: ${e.message}',
+      );
+
+      return false;
+    }
+  }
+
+  // ============================================================
+  // 14. ADMIN: TAMBAH SISWA BARU
+  // ============================================================
+
+  Future<bool> addStudent(
+    Map<String, dynamic> studentData,
+  ) async {
+    try {
+      final response = await _dio.post(
+        '/admin/students',
+        data: studentData,
+      );
+
+      return response.statusCode == 201 &&
+          response.data is Map &&
+          response.data['success'] == true;
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal mendaftarkan siswa baru: ${e.message}',
+      );
+
+      return false;
     }
   }
 }

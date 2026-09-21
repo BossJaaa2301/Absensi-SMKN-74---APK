@@ -1,261 +1,195 @@
 import 'package:flutter/material.dart';
 import '../../core/network/api_service.dart';
 
-class AttendanceHistoryScreen extends StatefulWidget {
+class AttendanceScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
 
-  const AttendanceHistoryScreen({super.key, required this.userData});
+  const AttendanceScreen({super.key, required this.userData});
 
   @override
-  State<AttendanceHistoryScreen> createState() => _AttendanceHistoryScreenState();
+  State<AttendanceScreen> createState() => _AttendanceScreenState();
 }
 
-class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
+class _AttendanceScreenState extends State<AttendanceScreen> {
   final ApiService _apiService = ApiService();
-  bool _isLoading = true;
+  
+  bool _isLoadingHistory = true;
   List<dynamic> _historyList = [];
-  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _fetchHistory();
+    _fetchAttendanceHistory();
   }
 
-  // Helper untuk memformat tanggal ke DD-MM-YYYY
-  String _formatDateToDDMMYYYY(String? dateStr) {
-    if (dateStr == null || dateStr.isEmpty) return '-';
+  // Ambil Riwayat Absensi (Fleksibel mendeteksi ID & Struktur Response API)
+  Future<void> _fetchAttendanceHistory() async {
     try {
-      final String cleanDate = dateStr.split('T')[0];
-      final List<String> parts = cleanDate.split('-');
-
-      if (parts.length == 3) {
-        final String year = parts[0];
-        final String month = parts[1].padLeft(2, '0');
-        final String day = parts[2].padLeft(2, '0');
-        return '$day-$month-$year';
+      final userIdDynamic = widget.userData['id'] ?? widget.userData['nis_nip'];
+      if (userIdDynamic == null) {
+        if (mounted) setState(() => _isLoadingHistory = false);
+        return;
       }
-      return cleanDate;
-    } catch (_) {
-      return dateStr;
-    }
-  }
+      
+      final int? userId = int.tryParse(userIdDynamic.toString());
+      if (userId == null) {
+        if (mounted) setState(() => _isLoadingHistory = false);
+        return;
+      }
 
-  Future<void> _fetchHistory() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final int userId = widget.userData['id'];
+      debugPrint('🔄 Mengambil riwayat absensi untuk user ID: $userId');
+      
       final response = await _apiService.getAttendanceHistory(userId);
+      debugPrint('📥 Response History API: ${response.data}');
 
-      if (mounted && response.data['success'] == true) {
+      if (mounted) {
         setState(() {
-          _historyList = response.data['data'];
+          final responseData = response.data;
+          
+          if (responseData is Map) {
+            if (responseData['data'] is List) {
+              _historyList = responseData['data'];
+            } else if (responseData['result'] is List) {
+              _historyList = responseData['result'];
+            } else {
+              _historyList = [];
+            }
+          } else if (responseData is List) {
+            _historyList = responseData;
+          } else {
+            _historyList = [];
+          }
+
+          _isLoadingHistory = false;
         });
       }
     } catch (e) {
+      debugPrint('❌ Error fetch history: $e');
       if (mounted) {
-        setState(() {
-          _errorMessage = e.toString().replaceAll('Exception: ', '');
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() => _isLoadingHistory = false);
       }
     }
   }
 
-  // Modal Fullscreen Preview Foto Selfie Ber-watermark
-  void _showFullScreenImage(String imageUrl) {
+  // Pop-up Rincian Presensi Saat Kartu Diketuk
+  void _showDetailDialog(BuildContext context, Map<String, dynamic> item) {
+    final String studentName = widget.userData['name'] ?? 'Siswa';
+    final String nisn = widget.userData['nis_nip'] ?? '-';
+    
+    // Pemetaan Tanggal & Waktu Presensi
+    final String date = item['formatted_date']?.toString() ?? item['date']?.toString().split('T')[0] ?? '-';
+    final String time = item['check_in_time']?.toString() ?? item['time']?.toString() ?? '07:00:00';
+    final String distance = item['distance_meters']?.toString() ?? '10';
+    final String status = (item['status'] ?? 'hadir').toString().toUpperCase();
+
+    // Pembersihan Format Kelas (Hanya mengambil tingkat X atau XI)
+    final String rawClass = item['class_name']?.toString() ?? widget.userData['class_name'] ?? 'X';
+    final String kelasTingkat = rawClass.toUpperCase().contains('XI') ? 'XI' : 'X';
+
+    // Pembersihan & Normalisasi Jurusan Baku
+    final String rawMajor = item['major_name']?.toString() ?? widget.userData['major'] ?? rawClass;
+    String jurusanBersih = 'Seni Karawitan';
+    if (rawMajor.toLowerCase().contains('teater')) {
+      jurusanBersih = 'Seni Teater';
+    } else if (rawMajor.toLowerCase().contains('musik')) {
+      jurusanBersih = 'Seni Musik';
+    } else if (rawMajor.toLowerCase().contains('tari')) {
+      jurusanBersih = 'Seni Tari';
+    } else {
+      jurusanBersih = 'Seni Karawitan';
+    }
+
     showDialog(
       context: context,
-      builder: (context) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: Stack(
-          children: [
-            // Area Foto dengan Fitur Zoom & Pan
-            Center(
-              child: InteractiveViewer(
-                panEnabled: true,
-                minScale: 0.5,
-                maxScale: 4.0,
-                child: Image.network(
-                  imageUrl,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return const Center(
-                      child: CircularProgressIndicator(color: Colors.white),
-                    );
-                  },
-                  errorBuilder: (context, error, stackTrace) => const Center(
-                    child: Text(
-                      'Gagal memuat foto watermark',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-              ),
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: const [
+              Icon(Icons.verified, color: Color(0xFF1E3A8A)),
+              SizedBox(width: 8),
+              Text('Rincian Presensi', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Divider(),
+                _buildDetailRow(Icons.badge, 'NISN', nisn),
+                _buildDetailRow(Icons.person, 'NAMA SISWA', studentName),
+                _buildDetailRow(Icons.class_, 'KELAS', kelasTingkat),
+                _buildDetailRow(Icons.school, 'JURUSAN', jurusanBersih),
+                _buildDetailRow(Icons.location_city, 'NAMA SEKOLAH', 'SMKN 74 Jakarta'),
+                _buildDetailRow(Icons.calendar_today, 'TANGGAL', date),
+                _buildDetailRow(Icons.access_time, 'WAKTU PRESENSI', '$time WIB'),
+                _buildDetailRow(Icons.social_distance, 'JARAK RADIUS', '$distance Meter'),
+                _buildDetailRow(Icons.info_outline, 'STATUS PRESENSI', status),
+              ],
             ),
-            // Tombol Close di Pojok Kanan Atas
-            Positioned(
-              top: 40,
-              right: 20,
-              child: IconButton(
-                icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
-                onPressed: () => Navigator.pop(context),
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E3A8A),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
-            ),
-            // Petunjuk Zoom di Bawah
-            const Positioned(
-              bottom: 30,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Text(
-                  'Gunakan 2 jari untuk memperbesar/zoom watermark',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ),
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Tutup', style: TextStyle(color: Colors.white)),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
-  // Modal Dialog untuk Menampilkan Keseluruhan Detail Data Absensi
-  void _showDetailDialog(Map<String, dynamic> item) {
-    double distance = double.tryParse(item['distance_meters']?.toString() ?? '0') ?? 0;
-    String selfieUrl = item['selfie_path']?.toString() ?? '';
-    String formattedDate = _formatDateToDDMMYYYY(item['formatted_date'] ?? item['date']);
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.verified_user_rounded, color: Color(0xFF1E3A8A), size: 24),
-            SizedBox(width: 8),
-            Text(
-              'Rincian Presensi',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Preview Foto Selfie yang Bisa Diklik untuk Fullscreen
-              if (selfieUrl.isNotEmpty)
-                GestureDetector(
-                  onTap: () => _showFullScreenImage(selfieUrl),
-                  child: Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      Container(
-                        height: 190,
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          color: Colors.grey[200],
-                          image: DecorationImage(
-                            image: NetworkImage(selfieUrl),
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 24, right: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.zoom_in, color: Colors.white, size: 14),
-                            SizedBox(width: 4),
-                            Text(
-                              'Lihat Foto Watermark',
-                              style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              _buildDetailRow(Icons.badge_outlined, 'NISN', item['nisn'] ?? '-'),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.person_outline, 'NAMA SISWA', item['student_name'] ?? widget.userData['name']),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.class_outlined, 'KELAS', item['class_name'] ?? 'XII RPL 1'),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.school_outlined, 'JURUSAN', item['major_name'] ?? 'Rekayasa Perangkat Lunak'),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.location_city_outlined, 'NAMA SEKOLAH', item['school_name'] ?? 'SMKN 74 Jakarta'),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.calendar_month, 'TANGGAL', formattedDate),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.access_time_filled_rounded, 'WAKTU PRESENSI', '${item['check_in_time']} WIB'),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.social_distance_outlined, 'JARAK RADIUS', '${distance.round()} Meter'),
-              const SizedBox(height: 6),
-              _buildDetailRow(Icons.check_circle_outline, 'STATUS PRESENSI', (item['status'] ?? 'HADIR').toString().toUpperCase()),
-            ],
+  Widget _buildDetailRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: Colors.grey[700]),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 110,
+            child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey[700])),
           ),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1E3A8A),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Tutup', style: TextStyle(color: Colors.white)),
+          const Text(': ', style: TextStyle(fontWeight: FontWeight.bold)),
+          Expanded(
+            child: Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A))),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDetailRow(IconData icon, String label, String value) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 16, color: const Color(0xFF1E3A8A)),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 125,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+  Widget _buildCardRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: Colors.grey[600]),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 105,
+            child: Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[600], fontWeight: FontWeight.w500)),
           ),
-        ),
-        const Text(': ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+          const Text(': ', style: TextStyle(fontSize: 11, color: Colors.grey)),
+          Expanded(
+            child: Text(value, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final String studentName = widget.userData['name'] ?? 'Siswa';
+    final String nisn = widget.userData['nis_nip'] ?? '-';
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -266,123 +200,119 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
         backgroundColor: const Color(0xFF1E3A8A),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
-      body: RefreshIndicator(
-        onRefresh: _fetchHistory,
-        child: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: Color(0xFF1E3A8A)))
-            : _errorMessage != null
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.error_outline_rounded, size: 48, color: Colors.redAccent),
-                        const SizedBox(height: 12),
-                        Text(_errorMessage!, textAlign: TextAlign.center),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: _fetchHistory,
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A)),
-                          child: const Text('Coba Lagi', style: TextStyle(color: Colors.white)),
-                        ),
-                      ],
-                    ),
-                  )
-                : _historyList.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Belum ada riwayat absensi.',
-                          style: TextStyle(fontSize: 15, color: Colors.grey),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _historyList.length,
-                        itemBuilder: (context, index) {
-                          final item = _historyList[index];
-                          final String formattedDate = _formatDateToDDMMYYYY(item['formatted_date'] ?? item['date']);
-                          final String checkInTime = item['check_in_time'] ?? '-';
-                          final String studentName = item['student_name'] ?? widget.userData['name'];
-                          final String nisn = item['nisn'] ?? '-';
-                          final String className = item['class_name'] ?? 'XII RPL 1';
-                          final String majorName = item['major_name'] ?? 'Rekayasa Perangkat Lunak';
-                          final String schoolName = item['school_name'] ?? 'SMKN 74 Jakarta';
-                          final double distance = double.tryParse(item['distance_meters']?.toString() ?? '0') ?? 0;
+      body: _isLoadingHistory
+          ? const Center(child: CircularProgressIndicator())
+          : _historyList.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Belum ada riwayat absensi.',
+                    style: TextStyle(color: Colors.grey, fontSize: 14),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _historyList.length,
+                  itemBuilder: (context, index) {
+                    final item = _historyList[index];
+                    final String status = (item['status'] ?? 'hadir').toString().toUpperCase();
+                    final Color statusColor = status == 'HADIR' ? Colors.green : (status == 'IZIN' || status == 'SAKIT' ? Colors.orange : Colors.red);
+                    
+                    // Pemetaan Tanggal & Waktu pada Card Riwayat
+                    final String date = item['formatted_date']?.toString() ?? item['date']?.toString().split('T')[0] ?? '-';
+                    final String time = item['check_in_time']?.toString() ?? item['time']?.toString() ?? '07:00:00';
+                    final String distance = item['distance_meters']?.toString() ?? '10';
 
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 14),
-                            elevation: 2,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () => _showDetailDialog(item),
-                              child: Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // Header Tanggal & Badge Status
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            const Icon(Icons.calendar_today_rounded, size: 18, color: Color(0xFF1E3A8A)),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              formattedDate,
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                            ),
-                                          ],
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: Colors.green.shade50,
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(color: Colors.green.shade200),
-                                          ),
-                                          child: Text(
-                                            (item['status'] ?? 'HADIR').toString().toUpperCase(),
-                                            style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const Divider(height: 20),
+                    // Pembersihan Format Kelas & Jurusan untuk Card
+                    final String rawClass = item['class_name']?.toString() ?? widget.userData['class_name'] ?? 'X';
+                    final String kelasTingkat = rawClass.toUpperCase().contains('XI') ? 'XI' : 'X';
 
-                                    // Detail Informasi Utama
-                                    _buildDetailRow(Icons.badge_outlined, 'NISN', nisn),
-                                    const SizedBox(height: 6),
-                                    _buildDetailRow(Icons.person_rounded, 'NAMA SISWA', studentName),
-                                    const SizedBox(height: 6),
-                                    _buildDetailRow(Icons.class_outlined, 'KELAS', className),
-                                    const SizedBox(height: 6),
-                                    _buildDetailRow(Icons.school_outlined, 'JURUSAN', majorName),
-                                    const SizedBox(height: 6),
-                                    _buildDetailRow(Icons.location_on_rounded, 'NAMA SEKOLAH', schoolName),
-                                    const SizedBox(height: 6),
-                                    _buildDetailRow(Icons.access_time_filled_rounded, 'WAKTU PRESENSI', '$checkInTime WIB'),
-                                    const SizedBox(height: 6),
-                                    _buildDetailRow(Icons.social_distance_outlined, 'JARAK RADIUS', '${distance.round()} Meter'),
+                    final String rawMajor = item['major_name']?.toString() ?? widget.userData['major'] ?? rawClass;
+                    String jurusanBersih = 'Seni Karawitan';
+                    if (rawMajor.toLowerCase().contains('teater')) {
+                      jurusanBersih = 'Seni Teater';
+                    } else if (rawMajor.toLowerCase().contains('musik')) {
+                      jurusanBersih = 'Seni Musik';
+                    } else if (rawMajor.toLowerCase().contains('tari')) {
+                      jurusanBersih = 'Seni Tari';
+                    } else {
+                      jurusanBersih = 'Seni Karawitan';
+                    }
 
-                                    const SizedBox(height: 10),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Text(
-                                        'Ketuk untuk detail selengkapnya >',
-                                        style: TextStyle(fontSize: 11, color: Colors.blue[700], fontStyle: FontStyle.italic),
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                        border: Border.all(color: Colors.grey.shade200),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _showDetailDialog(context, item),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.calendar_month_rounded, size: 18, color: Color(0xFF1E3A8A)),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        date,
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
                                       ),
+                                    ],
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: statusColor.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: statusColor.withValues(alpha: 0.4)),
                                     ),
-                                  ],
+                                    child: Text(
+                                      status,
+                                      style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 20),
+
+                              _buildCardRow(Icons.badge_outlined, 'NISN', nisn),
+                              _buildCardRow(Icons.person_outline, 'NAMA SISWA', studentName),
+                              _buildCardRow(Icons.class_outlined, 'KELAS', kelasTingkat),
+                              _buildCardRow(Icons.school_outlined, 'JURUSAN', jurusanBersih),
+                              _buildCardRow(Icons.location_city_outlined, 'NAMA SEKOLAH', 'SMKN 74 Jakarta'),
+                              _buildCardRow(Icons.access_time_rounded, 'WAKTU PRESENSI', '$time WIB'),
+                              _buildCardRow(Icons.social_distance_rounded, 'JARAK RADIUS', '$distance Meter'),
+
+                              const SizedBox(height: 12),
+                              
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  'Ketuk untuk detail selengkapnya >',
+                                  style: TextStyle(fontSize: 11, color: Colors.blue[700], fontStyle: FontStyle.italic),
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            ],
+                          ),
+                        ),
                       ),
-      ),
+                    );
+                  },
+                ),
     );
   }
 }
