@@ -11,6 +11,8 @@ const attendanceRoutes = require('./routes/attendance.routes');
 const userRoutes = require('./routes/user.routes');
 const leaveRoutes = require('./routes/leave.routes'); 
 const apiRoutes = require('./routes/api'); 
+const kbmRoutes = require('./routes/kbm.routes'); 
+const studentRoutes = require('./routes/student.routes'); 
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
@@ -19,7 +21,7 @@ app.use(cors());
 app.use(express.json());
 
 // ======================================================
-// PROXY FILE MINIO
+// PROXY FILE MINIO (Mendukung Gambar & PDF)
 // ======================================================
 const bucketFileRegex = new RegExp(`^/${bucketName}/(avatars|selfies|leaves)/(.+)$`);
 app.get(bucketFileRegex, async (req, res) => {
@@ -44,11 +46,13 @@ app.get(bucketFileRegex, async (req, res) => {
     const contentTypes = {
       '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
       '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.svg': 'image/svg+xml',
-      '.pdf': 'application/pdf',
+      '.pdf': 'application/pdf', // Dukungan file PDF aktif
     };
 
     res.setHeader('Content-Type', response.ContentType || contentTypes[extension] || 'application/octet-stream');
     if (response.ContentLength) res.setHeader('Content-Length', String(response.ContentLength));
+    
+    // Header agar file PDF/gambar dapat di-cache dengan baik oleh browser/aplikasi
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
 
     if (response.Body && typeof response.Body.pipe === 'function') {
@@ -81,11 +85,10 @@ app.get('/', async (req, res) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/users', userRoutes);
-
-// Diubah ke /api/v1 agar endpoint /leave-permit/submit dan /admin/leave-permits terbaca secara akurat sesuai router file leave.routes.js
 app.use('/api/v1', leaveRoutes); 
-
 app.use('/api/v1', apiRoutes); 
+app.use('/api/v1', kbmRoutes); 
+app.use('/api/v1', studentRoutes); 
 
 // ======================================================
 // GLOBAL ERROR HANDLER

@@ -26,7 +26,9 @@ class LocationService {
 
     // Ambil posisi akurasi tinggi
     return await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+      ),
     );
   }
 

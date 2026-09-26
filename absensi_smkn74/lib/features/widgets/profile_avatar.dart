@@ -68,7 +68,7 @@ class ProfileAvatar extends StatelessWidget {
       radius: radius,
       backgroundColor: backgroundColor,
       backgroundImage: provider,
-      onBackgroundImageError: (_, __) {},
+      onBackgroundImageError: (_, _) {},
     );
   }
 }

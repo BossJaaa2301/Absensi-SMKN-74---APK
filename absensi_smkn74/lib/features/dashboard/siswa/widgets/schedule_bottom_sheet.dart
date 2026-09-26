@@ -30,15 +30,16 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
     'Jumat': [],
   };
 
-  String _sanitize(String? val) {
+  // Fungsi untuk mendekode HTML entities dari server agar kembali normal
+  String _decodeHtml(String? val) {
     if (val == null) return '';
     return val
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#x27;')
-        .replaceAll('/', '&#x2F;');
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#x2F;', '/')
+        .replaceAll('&#x27;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
   }
 
   bool _isValidTimeFormat(String input) {
@@ -267,7 +268,7 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
           const SizedBox(height: 16),
           Expanded(
             child: Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 22, 16, 16),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
@@ -277,20 +278,22 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
                   : currentList.isEmpty
                       ? const Center(child: Text('Tidak ada jadwal KBM untuk hari ini.'))
                       : ListView.builder(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.only(top: 4, bottom: 20),
                           itemCount: currentList.length,
                           itemBuilder: (context, index) {
                             final item = currentList[index];
                             final rawStart = (item['start_time'] ?? '').toString();
                             final rawEnd = (item['end_time'] ?? '').toString();
 
-                            final startTime = _sanitize(
+                            final startTime = _decodeHtml(
                               _cleanTimeInput(
                                 rawStart.length >= 5 ? rawStart.substring(0, 5) : rawStart,
                                 fallback: '07.00',
                               ),
                             );
 
-                            final endTime = _sanitize(
+                            final endTime = _decodeHtml(
                               _cleanTimeInput(
                                 rawEnd.length >= 5 ? rawEnd.substring(0, 5) : rawEnd,
                                 fallback: '08.00',
@@ -298,23 +301,109 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
                             );
 
                             final timeStr = '$startTime - $endTime';
-                            final subjectName = _sanitize(
+                            final subjectName = _decodeHtml(
                               item['subject_name']?.toString() ?? '',
                             ).toUpperCase();
 
+                            // Sesi istirahat/ishoma murni berdasarkan nama mapel dari database
                             final bool isBreakTime = subjectName == 'ISTIRAHAT' ||
-                                                     subjectName == 'ISHOMA' ||
-                                                     startTime == "09.45" ||
-                                                     startTime == "12.15";
+                                subjectName == 'ISHOMA';
 
                             // ================= ISTIRAHAT / ISHOMA =================
                             if (isBreakTime) {
                               final breakLabel = subjectName.contains('ISHOMA') ? 'ISHOMA' : 'ISTIRAHAT';
-                              return Row(
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SizedBox(
+                                      width: 85,
+                                      child: Text(
+                                        timeStr,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1E3A8A),
+                                        ),
+                                      ),
+                                    ),
+                                    Column(
+                                      children: [
+                                        Container(
+                                          width: 12,
+                                          height: 12,
+                                          margin: const EdgeInsets.only(top: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber.shade700,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        if (index < currentList.length - 1)
+                                          Container(
+                                            width: 2,
+                                            height: 38,
+                                            color: Colors.amber.shade100,
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        breakLabel,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.amber.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            // Pengecekan aktivitas spesial (Upacara, Pembiasaan/Pembiasan pagi, Gelar Karya, Pramuka Rabu)
+                            final bool isMondayCeremony = selectedDay == 'Senin' && subjectName.contains('UPACARA');
+                            final bool isWeekdayHabit = subjectName.contains('PEMBIASAAN') || subjectName.contains('PEMBIASAN');
+                            final bool isGelarKarya = subjectName.contains('GELAR KARYA');
+                            final bool isWednesdaySpecial = selectedDay == 'Rabu' && (subjectName.contains('PRAMUKA') || subjectName.contains('RAPAT GURU'));
+                            final bool isSpecialActivity = isMondayCeremony || isWeekdayHabit || isGelarKarya || isWednesdaySpecial;
+
+                            final bool isHapusSesi = subjectName.contains('UPACARA') ||
+                                subjectName.contains('ISTIRAHAT') ||
+                                subjectName.contains('ISHOMA') ||
+                                subjectName.contains('PEMBIASAAN') ||
+                                subjectName.contains('PEMBIASAN') ||
+                                subjectName.contains('PRAMUKA') ||
+                                subjectName.contains('RAPAT GURU');
+
+                            final rawJamKe = item['jam_ke']?.toString().trim() ?? '';
+                            String displayJamKe = '';
+
+                            if (!isHapusSesi) {
+                              final numberOnly = rawJamKe.replaceAll(RegExp(r'[^0-9]'), '');
+                              if (numberOnly.isNotEmpty) {
+                                final intVal = int.tryParse(numberOnly) ?? 0;
+                                if (intVal > 0) {
+                                  displayJamKe = 'Jam Ke-$intVal';
+                                }
+                              } else if (rawJamKe.isNotEmpty && rawJamKe != '0') {
+                                displayJamKe = rawJamKe;
+                              }
+                            }
+
+                            final jamKeRaw = _decodeHtml(displayJamKe);
+                            final subjectCode = _decodeHtml(item['subject_code']?.toString() ?? '-');
+
+                            // ================= AKTIVITAS / PELAJARAN BIASA =================
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   SizedBox(
-                                    width: 90,
+                                    width: 85,
                                     child: Text(
                                       timeStr,
                                       style: const TextStyle(
@@ -329,88 +418,24 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
                                       Container(
                                         width: 12,
                                         height: 12,
+                                        margin: const EdgeInsets.only(top: 2),
                                         decoration: BoxDecoration(
-                                          color: Colors.amber.shade700,
+                                          color: isSpecialActivity ? Colors.amber.shade700 : const Color(0xFF2563EB),
                                           shape: BoxShape.circle,
                                         ),
                                       ),
                                       if (index < currentList.length - 1)
                                         Container(
                                           width: 2,
-                                          height: 52, // Tinggi pas agar garis menyambung ke titik berikutnya
-                                          color: Colors.amber.shade200,
+                                          height: 52,
+                                          color: isSpecialActivity
+                                              ? Colors.amber.shade100
+                                              : Colors.blue.shade100,
                                         ),
                                     ],
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(bottom: 12),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            breakLabel,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.amber.shade900,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }
-
-                            final bool isMondayCeremony = selectedDay == 'Senin' && subjectName.contains('UPACARA');
-                            final bool isWeekdayHabit = subjectName.contains('PEMBIASAN PAGI');
-                            final bool isGelarKarya = subjectName.contains('GELAR KARYA');
-                            final bool isWednesdaySpecial = selectedDay == 'Rabu' && (subjectName.contains('PRAMUKA') || subjectName.contains('RAPAT GURU'));
-                            final bool isSpecialActivity = isMondayCeremony || isWeekdayHabit || isGelarKarya || isWednesdaySpecial;
-
-                            final jamKeRaw = _sanitize(item['jam_ke']?.toString() ?? 'Jam Ke-1');
-                            final subjectCode = _sanitize(item['subject_code']?.toString() ?? '-');
-
-                            // ================= AKTIVITAS / PELAJARAN BIASA =================
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SizedBox(
-                                  width: 90,
-                                  child: Text(
-                                    timeStr,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF1E3A8A),
-                                    ),
-                                  ),
-                                ),
-                                Column(
-                                  children: [
-                                    Container(
-                                      width: 12,
-                                      height: 12,
-                                      decoration: BoxDecoration(
-                                        color: isSpecialActivity ? Colors.amber.shade700 : const Color(0xFF2563EB),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    if (index < currentList.length - 1)
-                                      Container(
-                                        width: 2,
-                                        height: 52, // Tinggi garis disesuaikan agar terhubung pas dengan titik bawahnya
-                                        color: isSpecialActivity ? Colors.amber.shade200 : Colors.blue.shade200,
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 12), // Mengurangi padding bawah agar jarak antar item rapat dan garis tersambung
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
@@ -422,18 +447,20 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
                                             color: isSpecialActivity ? Colors.amber.shade900 : const Color(0xFF0F172A),
                                           ),
                                         ),
+                                        const SizedBox(height: 2),
                                         if (!isSpecialActivity) ...[
-                                          const SizedBox(height: 2),
                                           Text(
                                             subjectCode,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(fontSize: 11, color: Colors.grey),
                                           ),
+                                          const SizedBox(height: 2),
                                         ],
-                                        const SizedBox(height: 2),
-                                        if (jamKeRaw != '0' && jamKeRaw != 'Jam Ke-0') ...[
+                                        if (jamKeRaw.isNotEmpty) ...[
                                           Text(
                                             jamKeRaw,
-                                          style: const TextStyle(
+                                            style: const TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
                                               color: Colors.blue,
@@ -443,8 +470,8 @@ class _ScheduleBottomSheetState extends State<ScheduleBottomSheet> {
                                       ],
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             );
                           },
                         ),

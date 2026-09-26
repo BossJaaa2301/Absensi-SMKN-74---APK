@@ -1,15 +1,18 @@
-// (Fungsi: Logika Login, Ganti Password, & Lupa Password - Multi-Role & Secure Edition)
+// (Fungsi: Logika Login, Ganti Password, Lupa Password, & Picket Monitoring - Multi-Role & Secure Edition)
 
 const db = require('../config/database');
 const bcrypt = require('bcrypt');
 const xss = require('xss'); 
+const jwt = require('jsonwebtoken');
 const { cleanAvatarUrl } = require('../utils/helpers');
+
+// Ambil kunci rahasia JWT
+const JWT_SECRET = process.env.JWT_SECRET || 'kunci_rahasia_sangat_aman_smkn74';
 
 const loginAdminOrUser = async (req, res) => {
   try {
     let { nis_nip, password } = req.body;
 
-    // 1. Sanitasi input dari serangan XSS (Cross-Site Scripting)
     nis_nip = xss(String(nis_nip || '').trim());
     password = String(password || '').trim();
 
@@ -20,7 +23,6 @@ const loginAdminOrUser = async (req, res) => {
       });
     }
 
-    // 2. AMAN DARI SQL INJECTION: Menggunakan Prepared Statement (?) serta mengambil data kelas secara dinamis
     const query = `
       SELECT u.*, c.name AS class_name 
       FROM users u 
@@ -40,11 +42,9 @@ const loginAdminOrUser = async (req, res) => {
     const user = rows[0];
     let isPasswordValid = false;
 
-    // 3. Verifikasi Hashed Password menggunakan Bcrypt
     if (user.password && (user.password.startsWith('$2b$') || user.password.startsWith('$2a$'))) {
       isPasswordValid = await bcrypt.compare(password, user.password);
     } else {
-      // Fallback untuk password lama yang belum ter-hash (otomatis di-hash setelah login berhasil)
       isPasswordValid = (String(user.password || '').trim() === password);
       if (isPasswordValid) {
         const hashedPassword = await bcrypt.hash(password, 10);
@@ -59,31 +59,42 @@ const loginAdminOrUser = async (req, res) => {
       });
     }
 
-    // 4. Penyesuaian Metadata Berdasarkan Role secara Dinamis (Tanpa Hardcode Jurusan)
+    const token = jwt.sign(
+      { 
+        id: user.id, 
+        nis_nip: user.nis_nip, 
+        role: user.role 
+      }, 
+      JWT_SECRET, 
+      { expiresIn: '7d' }
+    );
+
     let majorText = user.class_name || '-';
     let classNameText = user.class_name || '-';
 
     if (user.role === 'admin') {
       majorText = 'Administrator Sistem';
       classNameText = 'Full Access';
+    } else if (user.role === 'piket' || user.role === 'guru_piket') {
+      majorText = 'Dewan Guru / Guru Piket';
+      classNameText = 'Monitoring Harian';
     } else if (user.role === 'guru') {
       majorText = 'Dewan Guru / Pengajar';
       classNameText = user.class_name || 'Pengajar Akademik';
     } else {
-      // Untuk siswa: Menampilkan nama kelas murni dari database (misal: "X Seni Karawitan")
       majorText = user.class_name || 'Siswa Aktif';
       classNameText = user.class_name || '-';
     }
 
-    // 5. Kirim respons data user yang aman ke client Flutter
     res.json({
       success: true,
       message: 'Login berhasil',
+      token: token,
       data: {
         id: user.id,
         nis_nip: user.nis_nip,
         name: user.name,
-        role: user.role, // Bernilai: 'siswa', 'guru', atau 'admin'
+        role: user.role,
         class_id: user.class_id,
         class_name: classNameText,
         major: majorText,
@@ -173,8 +184,74 @@ const forgotPassword = async (req, res) => {
   }
 };
 
+// ─── TAMBAHAN FUNGSI: PICKET DAILY MONITORING (Murni dari Database Tanpa Otomatis Alpha) ───
+const getPicketDailyMonitoring = async (req, res) => {
+  try {
+    const selectedDate = req.query.date || req.params.date;
+
+    if (!selectedDate) {
+      return res.status(400).json({ success: false, message: 'Parameter tanggal wajib disertakan.' });
+    }
+
+    // 1. Statistik Hadir & Alpha Murni dari baris tabel attendances
+    const [summaryRows] = await db.query(`
+      SELECT 
+        SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+        SUM(CASE WHEN status = 'alpha' THEN 1 ELSE 0 END) AS alpha
+      FROM attendances
+      WHERE DATE(date) = ?
+    `, [selectedDate]);
+
+    // 2. Statistik Izin & Sakit yang disetujui berdasarkan tanggal pilihan
+    const [leaveSummaryRows] = await db.query(`
+      SELECT 
+        SUM(CASE WHEN type = 'izin' THEN 1 ELSE 0 END) AS izin,
+        SUM(CASE WHEN type = 'sakit' THEN 1 ELSE 0 END) AS sakit
+      FROM leave_permits
+      WHERE DATE(date) = ? AND status = 'approved'
+    `, [selectedDate]);
+
+    // 3. List Detail Kehadiran Siswa
+    const [attendanceList] = await db.query(`
+      SELECT a.*, u.name AS student_name, u.nis_nip, c.name AS class_name
+      FROM attendances a
+      JOIN users u ON a.user_id = u.id
+      LEFT JOIN classes c ON u.class_id = c.id
+      WHERE DATE(a.date) = ?
+      ORDER BY a.created_at DESC
+    `, [selectedDate]);
+
+    // 4. List Pengajuan Izin / Sakit (Leave Permits)
+    const [leavesList] = await db.query(`
+      SELECT lp.*, u.name AS student_name, u.nis_nip, c.name AS class_name
+      FROM leave_permits lp
+      JOIN users u ON lp.user_id = u.id
+      LEFT JOIN classes c ON u.class_id = c.id
+      WHERE DATE(lp.date) = ?
+      ORDER BY lp.created_at DESC
+    `, [selectedDate]);
+
+    return res.status(200).json({
+      success: true,
+      summary: {
+        hadir: parseInt(summaryRows[0]?.hadir || 0, 10),
+        izin: parseInt(leaveSummaryRows[0]?.izin || 0, 10),
+        sakit: parseInt(leaveSummaryRows[0]?.sakit || 0, 10),
+        alpha: parseInt(summaryRows[0]?.alpha || 0, 10),
+      },
+      attendance_list: attendanceList,
+      leaves_list: leavesList,
+    });
+
+  } catch (error) {
+    console.error('❌ Error Picket Monitoring:', error);
+    return res.status(500).json({ success: false, message: 'Gagal memuat data monitoring piket.' });
+  }
+};
+
 module.exports = { 
   loginAdminOrUser, 
   changePassword, 
-  forgotPassword 
+  forgotPassword,
+  getPicketDailyMonitoring 
 };

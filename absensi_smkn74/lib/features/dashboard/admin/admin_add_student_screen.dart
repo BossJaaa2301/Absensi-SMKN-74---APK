@@ -17,12 +17,12 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
   bool _isSubmitting = false;
   List<dynamic> _classList = [];
 
-  // Controllers
+  // Controllers (Field email sudah dihapus)
   final TextEditingController _nisController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   int? _selectedClassId;
+  String _selectedGender = 'L'; // Default Laki-laki
 
   // Variabel untuk menyimpan data setelah berhasil disimpan (untuk ditampilkan QR Code-nya)
   bool _isSuccessCreated = false;
@@ -39,7 +39,6 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
   void dispose() {
     _nisController.dispose();
     _nameController.dispose();
-    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -51,45 +50,63 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
         setState(() {
           _classList = classes;
           _isLoadingClasses = false;
-          if (_classList.isNotEmpty) {
-            _selectedClassId = _classList[0]['id'];
-          }
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _isLoadingClasses = false);
+      if (mounted) {
+        setState(() => _isLoadingClasses = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memuat kelas: $e'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
   Future<void> _submitStudent() async {
     if (!_formKey.currentState!.validate()) return;
+    
+    if (_selectedClassId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Silakan pilih kelas terlebih dahulu!'), backgroundColor: Colors.orange),
+      );
+      return;
+    }
 
     setState(() => _isSubmitting = true);
 
     final payload = {
-      'nis_nip': _nisController.text.trim(),
+      'nis': _nisController.text.trim(),
       'name': _nameController.text.trim(),
-      'email': _emailController.text.trim(),
       'password': _passwordController.text.trim(),
       'class_id': _selectedClassId,
+      'gender': _selectedGender,
     };
 
-    final success = await _apiService.addStudent(payload);
+    try {
+      final success = await _apiService.addStudent(payload);
 
-    if (mounted) {
-      setState(() => _isSubmitting = false);
-      if (success) {
-        setState(() {
-          _isSuccessCreated = true;
-          _createdStudentName = _nameController.text.trim();
-          _createdNis = _nisController.text.trim();
-        });
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+        if (success) {
+          setState(() {
+            _isSuccessCreated = true;
+            _createdStudentName = _nameController.text.trim();
+            _createdNis = _nisController.text.trim();
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Siswa berhasil didaftarkan!'), backgroundColor: Colors.green),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Gagal mendaftarkan siswa. NIS mungkin sudah terdaftar.'), backgroundColor: Colors.red),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Siswa berhasil didaftarkan!'), backgroundColor: Colors.green),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal mendaftarkan siswa. NIS atau Email mungkin sudah ada.'), backgroundColor: Colors.red),
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
         );
       }
     }
@@ -109,13 +126,13 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
           : SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: _isSuccessCreated
-                  ? _buildQrResultView() // Menampilkan QR Code setelah siswa berhasil dibuat
-                  : _buildFormView(),    // Menampilkan form input data siswa
+                  ? _buildQrResultView() 
+                  : _buildFormView(),  
             ),
     );
   }
 
-  // TAMPILAN 1: FORM INPUT SISWA
+  // TAMPILAN 1: FORM INPUT SISWA (Tanpa Email)
   Widget _buildFormView() {
     return Form(
       key: _formKey,
@@ -126,38 +143,72 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
           const SizedBox(height: 16),
           TextFormField(
             controller: _nisController,
-            decoration: InputDecoration(labelText: 'NIS Siswa', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-            validator: (v) => v!.isEmpty ? 'NIS wajib diisi' : null,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'NIS Siswa',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            validator: (v) => v == null || v.isEmpty ? 'NIS wajib diisi' : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _nameController,
-            decoration: InputDecoration(labelText: 'Nama Lengkap', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-            validator: (v) => v!.isEmpty ? 'Nama wajib diisi' : null,
+            decoration: InputDecoration(
+              labelText: 'Nama Lengkap',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            validator: (v) => v == null || v.isEmpty ? 'Nama wajib diisi' : null,
           ),
           const SizedBox(height: 12),
-          TextFormField(
-            controller: _emailController,
-            decoration: InputDecoration(labelText: 'Email (Opsional)', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedGender,
+            decoration: InputDecoration(
+              labelText: 'Jenis Kelamin',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            items: const [
+              DropdownMenuItem(value: 'L', child: Text('Laki-laki')),
+              DropdownMenuItem(value: 'P', child: Text('Perempuan')),
+            ],
+            onChanged: (val) => setState(() => _selectedGender = val ?? 'L'),
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _passwordController,
             obscureText: true,
-            decoration: InputDecoration(labelText: 'Password Akun', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-            validator: (v) => v!.length < 6 ? 'Password minimal 6 karakter' : null,
+            decoration: InputDecoration(
+              labelText: 'Password Akun',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            validator: (v) => v == null || v.length < 6 ? 'Password minimal 6 karakter' : null,
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<int>(
             initialValue: _selectedClassId,
-            decoration: InputDecoration(labelText: 'Pilih Kelas', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+            decoration: InputDecoration(
+              labelText: 'Pilih Kelas',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            hint: const Text('Pilih Kelas Siswa'),
             items: _classList.map<DropdownMenuItem<int>>((cls) {
+              final classId = int.tryParse(cls['id'].toString()) ?? 0;
               return DropdownMenuItem<int>(
-                value: cls['id'],
-                child: Text(cls['name']),
+                value: classId,
+                child: Text(cls['name'].toString()),
               );
             }).toList(),
             onChanged: (val) => setState(() => _selectedClassId = val),
+            validator: (v) => v == null ? 'Kelas wajib dipilih' : null,
           ),
           const SizedBox(height: 24),
           SizedBox(
@@ -179,7 +230,7 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
     );
   }
 
-  // TAMPILAN 2: HASIL QR CODE YANG TERINTEGRASI DENGAN DASHBOARD SISWA
+  // TAMPILAN 2: HASIL QR CODE
   Widget _buildQrResultView() {
     return Center(
       child: Column(
@@ -192,7 +243,6 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
           Text('Nama: $_createdStudentName\nNIS: $_createdNis', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
           const SizedBox(height: 24),
           
-          // KOTAK QR CODE
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -201,7 +251,7 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
               boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10)],
             ),
             child: QrImageView(
-              data: _createdNis ?? '', // Data di dalam QR code berisi NIS yang terikat ke dashboard siswa
+              data: _createdNis ?? '',
               version: QrVersions.auto,
               size: 200.0,
             ),
@@ -214,16 +264,17 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
           ),
           const SizedBox(height: 24),
           ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A)),
             onPressed: () {
               setState(() {
                 _isSuccessCreated = false;
                 _nisController.clear();
                 _nameController.clear();
-                _emailController.clear();
                 _passwordController.clear();
+                _selectedClassId = null;
               });
             },
-            child: const Text('Tambah Siswa Lainnya'),
+            child: const Text('Tambah Siswa Lainnya', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),

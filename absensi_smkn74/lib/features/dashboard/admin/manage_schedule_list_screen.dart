@@ -27,6 +27,19 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
     _loadClassesAndSchedules();
   }
 
+  // Fungsi pembersih karakter khusus / HTML entity dari database agar kembali normal
+  String _cleanString(String? text) {
+    if (text == null) return '';
+    return text
+        .replaceAll('&amp;', '&')
+        .replaceAll(RegExp(r'&#x2F;', caseSensitive: false), '/')
+        .replaceAll(RegExp(r'&#X2F;', caseSensitive: false), '/')
+        .replaceAll('&#x27;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+  }
+
   // Memuat data kelas terlebih dahulu, lalu ambil jadwal berdasarkan kelas & hari default
   Future<void> _loadClassesAndSchedules() async {
     setState(() => _isLoading = true);
@@ -92,7 +105,6 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
 
     if (confirm == true) {
       try {
-        // Panggil endpoint delete di ApiService Anda (sesuaikan dengan method backend Anda)
         final success = await _apiService.deleteKbmSchedule(scheduleId);
         if (!mounted) return;
         if (success) {
@@ -200,11 +212,25 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
                         itemCount: _scheduleList.length,
                         itemBuilder: (context, index) {
                           final item = _scheduleList[index];
-                          final subjectName = item['subject_name'] ?? '-';
-                          final subjectCode = item['subject_code'] ?? '-';
+                          
+                          // Bersihkan teks menggunakan _cleanString agar entity HTML teratasi
+                          final subjectName = _cleanString(item['subject_name']?.toString() ?? '-');
+                          final subjectCode = _cleanString(item['subject_code']?.toString() ?? '-');
+                          
                           final startTime = item['start_time']?.toString().substring(0, 5) ?? '00:00';
                           final endTime = item['end_time']?.toString().substring(0, 5) ?? '00:00';
-                          final jamKe = item['jam_ke'] ?? '-';
+                          final jamKe = (item['jam_ke'] ?? '').toString().trim();
+
+                          // Cek apakah aktivitas khusus yang tidak perlu menampilkan teks Sesi / Jam Ke-
+                          final upperSubject = subjectName.toUpperCase();
+                          final bool isHapusSesi = upperSubject.contains('UPACARA') ||
+                                                  upperSubject.contains('ISTIRAHAT') ||
+                                                  upperSubject.contains('ISHOMA') ||
+                                                  upperSubject.contains('PEMBIASAAN') ||
+                                                  upperSubject.contains('PRAMUKA') ||
+                                                  upperSubject.contains('RAPAT GURU') ||
+                                                  jamKe == '0' ||
+                                                  jamKe.isEmpty;
 
                           return Card(
                             elevation: 0,
@@ -225,8 +251,12 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
                                   const SizedBox(height: 4),
                                   Text('Waktu: $startTime - $endTime WIB', style: const TextStyle(fontSize: 12)),
                                   Text('Keterangan: $subjectCode', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                                  const SizedBox(height: 4),
-                                  Text('Sesi: Jam Ke-$jamKe', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.blue)),
+                                  
+                                  // Label Sesi hanya dirender jika BUKAN aktivitas khusus
+                                  if (!isHapusSesi) ...[
+                                    const SizedBox(height: 4),
+                                    Text('Sesi: Jam Ke-$jamKe', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.blue)),
+                                  ],
                                 ],
                               ),
                               trailing: Row(
@@ -236,8 +266,6 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
                                   IconButton(
                                     icon: const Icon(Icons.edit, color: Colors.orange),
                                     onPressed: () async {
-                                      // Navigasi ke Form KBM dengan membawa data item untuk mode Edit
-                                      // (Pastikan ManageKbmScreen mendukung mode edit jika diperlukan)
                                       await Navigator.push(
                                         context,
                                         MaterialPageRoute(

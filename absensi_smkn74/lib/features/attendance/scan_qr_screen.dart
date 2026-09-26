@@ -24,6 +24,76 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   bool _isProcessing = false;
   MobileScannerController cameraController = MobileScannerController();
 
+  @override
+  void initState() {
+    super.initState();
+    // Validasi jam operasional saat pertama kali membuka halaman Absen Keluar (Pulang)
+    if (widget.isCheckOut) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _validateCheckOutTimeOnOpen();
+      });
+    }
+  }
+
+  // Fungsi Validasi Waktu Pulang (Pukul 15.00 - 17.00 WIB) saat Halaman Dibuka
+  void _validateCheckOutTimeOnOpen() {
+    final now = DateTime.now();
+    final currentHour = now.hour;
+    final currentMinute = now.minute;
+    final currentTimeInMinutes = currentHour * 60 + currentMinute;
+
+    const startTimeInMinutes = 15 * 60; // 15.00 WIB
+    const endTimeInMinutes = 17 * 60;   // 17.00 WIB
+
+    if (currentTimeInMinutes < startTimeInMinutes) {
+      _showTimeWarningDialog(
+        'Belum Waktunya Pulang',
+        'Absen keluar (pulang) belum dibuka.\nJam absensi keluar dimulai pukul 15.00 s.d 17.00 WIB.',
+      );
+    } else if (currentTimeInMinutes > endTimeInMinutes) {
+      _showTimeWarningDialog(
+        'Waktu Absen Berakhir',
+        'Waktu absensi keluar hari ini sudah ditutup pada pukul 17.00 WIB.',
+      );
+    }
+  }
+
+  void _showTimeWarningDialog(String title, String message) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.access_time_rounded, color: Colors.orange, size: 28),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(message, style: const TextStyle(fontSize: 14)),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange.shade800,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () {
+              Navigator.pop(context); // Tutup dialog
+              Navigator.pop(context); // Kembali ke dashboard
+            },
+            child: const Text('OK / Kembali', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   // 1. Fungsi Mengambil Lokasi GPS Presisi Tinggi + Anti Fake GPS Check
   Future<Position> _getCurrentLocation() async {
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -72,10 +142,27 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   // 2. Fungsi Memproses Hasil Scan QR + GPS Radius + Send Backend (Masuk atau Keluar)
   Future<void> _processStudentCheckIn(String rawQrValue) async {
     if (_isProcessing) return;
+
+    // Validasi ulang jam kepulangan saat tombol scan ditekan
+    if (widget.isCheckOut) {
+      final now = DateTime.now();
+      final currentHour = now.hour;
+      final currentMinute = now.minute;
+      final currentTimeInMinutes = currentHour * 60 + currentMinute;
+
+      const startTimeInMinutes = 15 * 60; // 15.00
+      const endTimeInMinutes = 17 * 60;   // 17.00
+
+      if (currentTimeInMinutes < startTimeInMinutes || currentTimeInMinutes > endTimeInMinutes) {
+        _showErrorDialog('Belum waktunya melakukan absen keluar (pulang).\nJam absensi keluar valid pukul 15.00 - 17.00 WIB.');
+        return;
+      }
+    }
+
     setState(() => _isProcessing = true);
 
     try {
-      // 2.1. Validasi Format & Parse Data QR Code Siswa
+      // 2.1. Validasi Format & Parse Data QR Code Siswa secara Aman
       Map<String, dynamic> studentData = {};
       try {
         final decoded = jsonDecode(rawQrValue);
@@ -83,9 +170,11 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
           studentData = decoded;
         } else if (decoded is List && decoded.isNotEmpty) {
           final firstItem = decoded.first;
-          studentData = firstItem is Map
-              ? Map<String, dynamic>.from(firstItem)
-              : {'user_id': int.tryParse(firstItem.toString()) ?? 1};
+          if (firstItem is Map) {
+            studentData = Map<String, dynamic>.from(firstItem);
+          } else {
+            studentData = {'user_id': int.tryParse(firstItem.toString()) ?? 1};
+          }
         } else {
           studentData = {'user_id': int.tryParse(rawQrValue) ?? 1};
         }
@@ -93,9 +182,11 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
         studentData = {'user_id': int.tryParse(rawQrValue) ?? 1};
       }
 
-      dynamic rawId = studentData['user_id'] ?? studentData['id'] ?? 1;
+      dynamic rawId = studentData['user_id'] ?? studentData['id'] ?? widget.userData['id'] ?? 1;
       int studentId = int.tryParse(rawId.toString()) ?? 1;
-      int? classId = int.tryParse(studentData['class_id']?.toString() ?? '') ?? widget.userData['class_id'];
+      
+      dynamic rawClassId = studentData['class_id'] ?? widget.userData['class_id'] ?? 1;
+      int classId = int.tryParse(rawClassId.toString()) ?? 1;
 
       // 2.2. Ambil Posisi GPS Perangkat + Cek Fake GPS
       Position position = await _getCurrentLocation().timeout(
@@ -127,7 +218,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
         );
       }
 
-      // 2.5. Kirim Payload JSON ke Backend (Atribut 'notes' dihapus untuk menghindari error Unknown column 'notes')
+      // 2.5. Kirim Payload JSON ke Backend
       final Map<String, dynamic> payload = {
         'user_id': studentId,
         'class_id': classId,
@@ -144,15 +235,46 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
           : await _apiService.submitAttendance(payload);
 
       if (mounted) {
-        if (response.data != null && response.data['success'] == true) {
+        bool isSuccess = false;
+        String errorMessage = 'Gagal mencatat absensi di server.';
+
+        // AMAN DARI ERROR INDEX STRING: Pengecekan tipe data respons secara menyeluruh
+        final resData = response.data;
+        if (resData != null) {
+          if (resData is Map) {
+            isSuccess = resData['success'] == true;
+            errorMessage = resData['message']?.toString() ?? errorMessage;
+          } else if (resData is List && resData.isNotEmpty) {
+            final firstItem = resData[0];
+            if (firstItem is Map) {
+              isSuccess = firstItem['success'] == true;
+              errorMessage = firstItem['message']?.toString() ?? errorMessage;
+            }
+          } else if (resData is bool) {
+            isSuccess = resData;
+          }
+        } else {
+          // Jika status code sukses (200-299), anggap berhasil walau body data kosong
+          final statusCode = response.statusCode;
+          if (statusCode != null && statusCode >= 200 && statusCode < 300) {
+            isSuccess = true;
+          }
+        }
+
+        if (isSuccess) {
           _showSuccessDialog(); 
         } else {
-          throw Exception(response.data['message'] ?? 'Gagal mencatat absensi di server.');
+          throw Exception(errorMessage);
         }
       }
     } catch (e) {
       if (mounted) {
-        _showErrorDialog(e.toString().replaceAll('Exception: ', ''));
+        // Bersihkan pesan error agar tampil rapi di dialog
+        String cleanError = e.toString().replaceAll('Exception: ', '');
+        if (cleanError.contains("type 'String' is not a subtype of type 'int' of 'index'")) {
+          cleanError = "Terjadi kesalahan format data dari server. Absensi tetap tercatat atau silakan coba lagi.";
+        }
+        _showErrorDialog(cleanError);
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
@@ -255,7 +377,10 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
             ),
             onPressed: () {
               Navigator.pop(context); // Tutup Dialog Error
-              Navigator.pop(context, true); // Kirim sinyal true agar dashboard melakukan refresh
+              // Nyalakan kembali kamera jika gagal agar bisa scan ulang
+              try {
+                cameraController.start();
+              } catch (_) {}
             },
             child: const Text('OK / Kembali', style: TextStyle(color: Colors.white)),
           ),
@@ -272,7 +397,6 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Judul dan warna AppBar/bingkai menyesuaikan mode (Masuk atau Keluar)
     final String appBarTitle = widget.isCheckOut ? 'Scanner Absen Keluar (Pulang)' : 'Scanner Absen Masuk';
     final Color primaryColor = widget.isCheckOut ? Colors.orange.shade900 : const Color(0xFF1E3A8A);
     final Color borderColor = widget.isCheckOut ? Colors.orange : Colors.amber;

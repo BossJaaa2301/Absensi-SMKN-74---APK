@@ -45,12 +45,28 @@ class _LeavePermitScreenState extends State<LeavePermitScreen> {
         allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
       );
 
-      if (result.isNotEmpty && result.first.path != null) {
-        setState(() {
-          _attachmentFile = File(result.first.path!);
-          _attachmentFileName = result.first.name;
-        });
+      if (result.isEmpty) {
+        return;
       }
+
+      final selectedFile = result.first;
+      final filePath = selectedFile.path;
+
+      if (filePath == null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('File yang dipilih tidak memiliki path yang valid. Coba file lain.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _attachmentFile = File(filePath);
+        _attachmentFileName = selectedFile.name;
+      });
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -61,9 +77,21 @@ class _LeavePermitScreenState extends State<LeavePermitScreen> {
 
   Future<void> _submitPermit() async {
     if (!_formKey.currentState!.validate()) return;
+    
     if (_selectedDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Mohon pilih tanggal terlebih dahulu!'), backgroundColor: Colors.orange),
+      );
+      return;
+    }
+
+    // VALIDASI WAJIB LAMPIRKAN FOTO / SURAT BUKTI
+    if (_attachmentFile == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Wajib melampirkan foto / surat bukti untuk pengajuan Izin atau Sakit!'), 
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -225,8 +253,8 @@ class _LeavePermitScreenState extends State<LeavePermitScreen> {
                   },
                 ),
                 const SizedBox(height: 20),
-                const Text('Surat Bukti / Lampiran (Opsional)', 
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const Text('Surat Bukti / Lampiran (Wajib)', 
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Colors.redAccent)),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _pickAttachment,

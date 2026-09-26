@@ -39,8 +39,11 @@ class _SummaryCardState extends State<SummaryCard> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeInOut,
-          transform: Matrix4.identity()
-            ..translate(0.0, _isPressed ? 4.0 : 0.0),
+          transform: Matrix4.translationValues(
+            0.0,
+            _isPressed ? 4.0 : 0.0,
+            0.0,
+          ),
           padding: const EdgeInsets.symmetric(
             vertical: 12,
             horizontal: 8,

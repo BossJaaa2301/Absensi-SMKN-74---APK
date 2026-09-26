@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcrypt');
 const db = require('../config/database');
-const { loginAdminOrUser } = require('../controllers/auth.controller');
+const { loginAdminOrUser, getPicketDailyMonitoring } = require('../controllers/auth.controller');
 const { verifyAdmin } = require('../middlewares/auth.middleware');
 const { getAdminDashboardStats } = require('../controllers/admin.controller');
 
@@ -171,7 +171,7 @@ router.get('/leave-permit/student/:userId', async (req, res) => {
 });
 
 // ============================================================
-// ENDPOINT: SISWA MENGIRIM PENGAJUAN IZIN / SAKIT (AMAN TANPA MULTER ERROR)
+// ENDPOINT: SISWA MENGIRIM PENGAJUAN IZIN / SAKIT (DENGAN VALIDASI FOTO)
 // ============================================================
 router.post('/leave-permit/submit', async (req, res) => {
   try {
@@ -179,18 +179,24 @@ router.post('/leave-permit/submit', async (req, res) => {
     const type = sanitizeInput(String(req.body?.type || '')); 
     const date = sanitizeInput(String(req.body?.date || '')); 
     const reason = sanitizeInput(String(req.body?.reason || ''));
+    const attachment = sanitizeInput(String(req.body?.attachment || req.body?.photo || ''));
 
     if (!user_id || !type || !date) {
       return res.status(400).json({ success: false, message: 'Data pengajuan tidak lengkap!' });
     }
 
-    const query = `
-      INSERT INTO leave_permits (user_id, type, date, reason, status, created_at)
-      VALUES (?, ?, ?, ?, 'pending', NOW())
-    `;
-    await db.query(query, [user_id, type, date, reason]);
+    if (!attachment || attachment.trim() === '') {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'Wajib melampirkan foto / surat bukti untuk pengajuan Izin atau Sakit!' 
+      });
+    }
 
-    console.log(`✅ Sukses menyimpan izin/sakit baru untuk User ID: ${user_id}`);
+    const query = `
+      INSERT INTO leave_permits (user_id, type, date, reason, attachment, status, created_at)
+      VALUES (?, ?, ?, ?, ?, 'pending', NOW())
+    `;
+    await db.query(query, [user_id, type, date, reason, attachment]);
 
     return res.status(200).json({
       success: true,
@@ -203,7 +209,7 @@ router.post('/leave-permit/submit', async (req, res) => {
 });
 
 // ============================================================
-// 2. ROUTE KELAS (UNTUK DROPDOWN ADMIN & APLIKASI)
+// 2. ROUTE KELAS (PUBLIK UNTUK DROPDOWN & CARD KELAS)
 // ============================================================
 router.get('/classes', async (req, res) => {
   try {
@@ -222,11 +228,45 @@ router.get('/classes', async (req, res) => {
 });
 
 // ============================================================
-// 3. ROUTE ADMIN & KBM (DIJAGA DENGAN MIDDLEWARE)
+// 2.1. ROUTE SISWA
+// ============================================================
+router.get('/students', async (req, res) => {
+  try {
+    const classId = sanitizeInput(req.query.class_id || '');
+    let query = 'SELECT s.*, c.name as class_name FROM students s JOIN classes c ON s.class_id = c.id';
+    let params = [];
+
+    if (classId) {
+      query += ' WHERE s.class_id = ?';
+      params.push(classId);
+    }
+    
+    query += ' ORDER BY s.name ASC';
+
+    const [rows] = await db.query(query, params);
+    return res.status(200).json({ success: true, data: rows });
+  } catch (error) {
+    console.error('❌ Error Get Students:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengambil data siswa.' });
+  }
+});
+
+router.delete('/students/:id', verifyAdmin, async (req, res) => {
+  try {
+    const studentId = sanitizeInput(req.params.id);
+    await db.query('DELETE FROM students WHERE id = ?', [studentId]);
+    return res.status(200).json({ success: true, message: 'Siswa berhasil dihapus.' });
+  } catch (error) {
+    console.error('❌ Error Delete Student:', error);
+    return res.status(500).json({ success: false, message: 'Gagal menghapus siswa.' });
+  }
+});
+
+// ============================================================
+// 3. ROUTE ADMIN & KBM
 // ============================================================
 router.get('/admin/dashboard-stats', verifyAdmin, getAdminDashboardStats);
 
-// Endpoint Admin: Rekapitulasi Kehadiran Per Kelas (Mingguan / Bulanan)
 router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => {
   try {
     const classId = sanitizeInput(req.query.class_id || '');
@@ -242,7 +282,7 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
 
     let dateConditionAttendances = "";
     let dateConditionLeaves = "";
-    let queryParams = [classId];
+    let queryParams = [];
 
     if (periodType === 'weekly') {
       dateConditionAttendances = "AND YEARWEEK(a.date, 1) = YEARWEEK(?, 1)";
@@ -259,34 +299,46 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
       SELECT 
         u.id AS user_id,
         u.name AS student_name,
-        u.nis_nip AS nisn,
+        u.nis AS nisn,
         COALESCE(c.name, '-') AS class_name,
-        SUM(CASE WHEN a.status = 'hadir' ${dateConditionAttendances} THEN 1 ELSE 0 END) AS total_hadir,
-        SUM(CASE WHEN a.status = 'alpha' ${dateConditionAttendances} THEN 1 ELSE 0 END) AS total_alpha,
+        (
+          SELECT COUNT(*) FROM attendances a 
+          LEFT JOIN users us ON a.user_id = us.id
+          WHERE (a.user_id = u.id OR us.nis_nip = u.nis) 
+          AND a.status = 'hadir' ${dateConditionAttendances}
+        ) AS total_hadir,
+        (
+          SELECT COUNT(*) FROM attendances a 
+          LEFT JOIN users us ON a.user_id = us.id
+          WHERE (a.user_id = u.id OR us.nis_nip = u.nis) 
+          AND a.status = 'alpha' ${dateConditionAttendances}
+        ) AS total_alpha,
         (
           SELECT COUNT(*) FROM leave_permits lp 
-          WHERE lp.user_id = u.id AND lp.type = 'izin' AND lp.status = 'approved' 
+          LEFT JOIN users us ON lp.user_id = us.id
+          WHERE (lp.user_id = u.id OR us.nis_nip = u.nis) 
+          AND lp.type = 'izin' AND lp.status = 'approved' 
           ${dateConditionLeaves}
         ) AS total_izin,
         (
           SELECT COUNT(*) FROM leave_permits lp 
-          WHERE lp.user_id = u.id AND lp.type = 'sakit' AND lp.status = 'approved' 
+          LEFT JOIN users us ON lp.user_id = us.id
+          WHERE (lp.user_id = u.id OR us.nis_nip = u.nis) 
+          AND lp.type = 'sakit' AND lp.status = 'approved' 
           ${dateConditionLeaves}
         ) AS total_sakit
-      FROM users u
+      FROM students u
       LEFT JOIN classes c ON u.class_id = c.id
-      WHERE u.role = 'siswa' AND u.class_id = ?
-      GROUP BY u.id, u.name, u.nis_nip, c.name
+      WHERE u.class_id = ?
       ORDER BY u.name ASC
     `;
 
     const finalParams = [
-      queryParams[0], 
-      queryParams[1], 
-      queryParams[1], 
-      queryParams[2], 
-      queryParams[2], 
-      queryParams[0]  
+      queryParams[0],
+      queryParams[0],
+      queryParams[0],
+      queryParams[0],
+      classId
     ];
 
     const [rows] = await db.query(query, finalParams);
@@ -308,15 +360,14 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
   }
 });
 
-// Endpoint Admin: Ambil Daftar Izin/Sakit yang Masih Pending
 router.get('/admin/leave-permits', verifyAdmin, async (req, res) => {
   try {
     const query = `
-      SELECT lp.id, lp.user_id, u.name AS student_name, u.nis_nip AS nisn,
+      SELECT lp.id, lp.user_id, u.name AS student_name, u.nis AS nisn,
       COALESCE(c.name, '-') AS class_name, lp.type, 
       DATE_FORMAT(lp.date, '%d-%m-%Y') AS formatted_date, lp.reason, lp.status
       FROM leave_permits lp
-      JOIN users u ON lp.user_id = u.id
+      JOIN students u ON lp.user_id = u.id
       LEFT JOIN classes c ON u.class_id = c.id
       WHERE LOWER(lp.status) = 'pending'
       ORDER BY lp.date DESC
@@ -329,7 +380,6 @@ router.get('/admin/leave-permits', verifyAdmin, async (req, res) => {
   }
 });
 
-// Endpoint Admin: Approve atau Reject Izin/Sakit Siswa
 router.put('/admin/leave-permit/update-status', verifyAdmin, async (req, res) => {
   try {
     const permitId = sanitizeInput(String(req.body.permit_id || ''));
@@ -351,54 +401,119 @@ router.put('/admin/leave-permit/update-status', verifyAdmin, async (req, res) =>
   }
 });
 
-// Endpoint Admin: Tambah Siswa Baru & Auto-Hash Password Bcrypt
 router.post('/admin/students', verifyAdmin, async (req, res) => {
+  const connection = await db.getConnection();
   try {
-    const nis_nip = sanitizeInput(String(req.body.nis_nip || ''));
+    await connection.beginTransaction();
+
+    const nis = sanitizeInput(String(req.body.nis || req.body.nis_nip || ''));
     const name = sanitizeInput(String(req.body.name || ''));
     const email = sanitizeInput(String(req.body.email || ''));
-    const password = sanitizeInput(String(req.body.password || ''));
+    const password = String(req.body.password || ''); 
     const class_id = sanitizeInput(String(req.body.class_id || ''));
+    const gender = sanitizeInput(String(req.body.gender || 'L'));
 
-    if (!nis_nip || !name || !password) {
-      return res.status(400).json({ success: false, message: 'NIS, Nama, dan Password wajib diisi!' });
+    if (!nis || !name || !class_id || !password) {
+      connection.release();
+      return res.status(400).json({ success: false, message: 'NIS, Nama, Password, dan Kelas wajib diisi!' });
     }
+
+    const [studentResult] = await connection.query(
+      'INSERT INTO students (nis, name, class_id, gender, created_at) VALUES (?, ?, ?, ?, NOW())',
+      [nis, name, class_id, gender]
+    );
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const query = `
-      INSERT INTO users (nis_nip, name, email, password, role, class_id, created_at)
-      VALUES (?, ?, ?, ?, 'siswa', ?, NOW())
-    `;
-    const [result] = await db.query(query, [
-      nis_nip, 
-      name, 
-      email || `${nis_nip}@smkn74.sch.id`, 
-      hashedPassword, 
-      class_id || null
-    ]);
+    await connection.query(
+      'INSERT INTO users (nis_nip, name, email, password, role, class_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+      [nis, name, email || null, hashedPassword, 'siswa', class_id]
+    );
+
+    await connection.commit();
+    connection.release();
 
     return res.status(201).json({
       success: true,
-      message: 'Siswa baru berhasil ditambahkan!',
+      message: 'Siswa baru berhasil ditambahkan dan akun login aktif!',
       data: {
-        id: result.insertId,
-        nis_nip,
+        id: studentResult.insertId,
+        nis,
         name,
-        class_id
+        class_id,
+        gender
       }
     });
+
   } catch (error) {
-    console.error('❌ Error Tambah Siswa:', error);
+    await connection.rollback();
+    connection.release();
+    console.error('❌ Error Tambah Siswa & Sinkronisasi User:', error);
+    
     if (error.code === 'ER_DUP_ENTRY') {
-      return res.status(400).json({ success: false, message: 'NIS atau Email sudah terdaftar di database!' });
+      return res.status(400).json({ success: false, message: 'NIS atau Email sudah terdaftar di sistem!' });
     }
-    return res.status(500).json({ success: false, message: 'Gagal menambahkan siswa ke server.' });
+    
+    return res.status(500).json({ success: false, message: 'Gagal menambahkan siswa ke server.', error: error.message });
   }
 });
 
-// Endpoint POST KBM dengan Validasi Hari (Senin - Jumat)
-router.post('/kbm', async (req, res) => {
+router.put('/admin/students/:id', verifyAdmin, async (req, res) => {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const studentId = sanitizeInput(req.params.id);
+    const nis = sanitizeInput(String(req.body.nis || req.body.nis_nip || ''));
+    const name = sanitizeInput(String(req.body.name || ''));
+    const password = String(req.body.password || '');
+    const class_id = sanitizeInput(String(req.body.class_id || ''));
+
+    if (!studentId || !nis || !name || !class_id) {
+      connection.release();
+      return res.status(400).json({ success: false, message: 'ID, NIS, Nama, dan Kelas wajib diisi!' });
+    }
+
+    await connection.query(
+      'UPDATE students SET nis = ?, name = ?, class_id = ? WHERE id = ?',
+      [nis, name, class_id, studentId]
+    );
+
+    if (password && password.trim() !== '') {
+      const hashedPassword = await bcrypt.hash(password, 10);
+      await connection.query(
+        'UPDATE users SET nis_nip = ?, name = ?, password = ?, class_id = ? WHERE id = ? OR nis_nip = ?',
+        [nis, name, hashedPassword, class_id, studentId, nis]
+      );
+    } else {
+      await connection.query(
+        'UPDATE users SET nis_nip = ?, name = ?, class_id = ? WHERE id = ? OR nis_nip = ?',
+        [nis, name, class_id, studentId, nis]
+      );
+    }
+
+    await connection.commit();
+    connection.release();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Data siswa berhasil diperbarui!',
+    });
+
+  } catch (error) {
+    await connection.rollback();
+    connection.release();
+    console.error('❌ Error Update Siswa:', error);
+    
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ success: false, message: 'NIS sudah terdaftar di sistem!' });
+    }
+    
+    return res.status(500).json({ success: false, message: 'Gagal memperbarui data siswa di server.', error: error.message });
+  }
+});
+
+router.post('/kbm', verifyAdmin, async (req, res) => {
   try {
     const class_id = sanitizeInput(String(req.body.class_id || ''));
     const subject_name = sanitizeInput(String(req.body.subject_name || ''));
@@ -476,5 +591,10 @@ router.get('/kbm/:class_id', async (req, res) => {
     });
   }
 });
+
+// ============================================================
+// 5. ROUTE GURU PIKET (TERHUBUNG KE AUTH CONTROLLER)
+// ============================================================
+router.get('/picket/daily-monitoring', getPicketDailyMonitoring);
 
 module.exports = router;

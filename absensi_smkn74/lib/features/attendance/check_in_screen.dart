@@ -44,10 +44,6 @@ class _CheckInPageState extends State<CheckInPage> {
   String _statusMessage = '';
   String _locationMessage = '';
 
-  double? _latitude;
-  double? _longitude;
-  double? _distanceMeters;
-
   // ============================================================
   // FUNGSI HITUNG JARAK HAVERSINE
   // ============================================================
@@ -175,10 +171,6 @@ class _CheckInPageState extends State<CheckInPage> {
         schoolLatitude,
         schoolLongitude,
       );
-
-      _latitude = latitude;
-      _longitude = longitude;
-      _distanceMeters = distance;
 
       setState(() {
         _locationMessage =
@@ -460,7 +452,7 @@ class _CheckInPageState extends State<CheckInPage> {
                   color: Theme.of(context)
                       .colorScheme
                       .primary
-                      .withOpacity(0.1),
+                      .withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(

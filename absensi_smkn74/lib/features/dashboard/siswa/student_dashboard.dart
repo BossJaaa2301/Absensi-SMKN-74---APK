@@ -69,14 +69,15 @@ class _StudentDashboardState extends State<StudentDashboard>
     }
   }
 
+  // Fungsi untuk mendekode atau membersihkan karakter HTML entities (seperti &amp;, &#x2F;, dll)
   String _sanitizeInput(String input) {
     return input
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#x27;')
-        .replaceAll('/', '&#x2F;');
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#x2F;', '/')
+        .replaceAll('&#x27;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
   }
 
   bool _isValidTimeFormat(String input) {
@@ -312,11 +313,13 @@ class _StudentDashboardState extends State<StudentDashboard>
                           item['date']?.toString().substring(0, 10) ??
                           item['tanggal'] ??
                           '-';
-                      final notes = item['notes'] ??
-                          item['reason'] ??
-                          item['keterangan'] ??
-                          item['alasan'] ??
-                          'Tidak ada keterangan';
+                      final notes = _sanitizeInput(
+                        item['notes'] ??
+                            item['reason'] ??
+                            item['keterangan'] ??
+                            item['alasan'] ??
+                            'Tidak ada keterangan',
+                      );
                       final permitStatus = item['status']?.toString().toLowerCase() ?? '';
                       final rawCheckIn = item['check_in_time']?.toString();
                       final checkIn = rawCheckIn != null ? 'Masuk: ${_cleanTimeInput(rawCheckIn)}' : '';

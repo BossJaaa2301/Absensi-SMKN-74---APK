@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
 
 class ApiService {
@@ -27,7 +28,17 @@ class ApiService {
 
     _dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (options, handler) {
+        onRequest: (options, handler) async {
+          // JANGAN KIRIM TOKEN SAAT LOGIN
+          if (!options.path.contains('/auth/login')) {
+            final prefs = await SharedPreferences.getInstance();
+            final token = prefs.getString('admin_token') ?? prefs.getString('token');
+
+            if (token != null && token.isNotEmpty) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
+          }
+
           debugPrint('================ API REQUEST ================');
           debugPrint('${options.method} ${options.uri}');
           debugPrint('Headers: ${options.headers}');
@@ -377,17 +388,22 @@ class ApiService {
     int? classId,
   }) async {
     try {
+      final payload = {
+        'user_id': userId,
+        'latitude': latitude.toString(),
+        'longitude': longitude.toString(),
+        'distance_meters': distanceMeters,
+        'device_id': deviceId,
+        'status': 'hadir',
+      };
+
+      if (classId != null) {
+        payload['class_id'] = classId;
+      }
+
       final response = await _dio.post(
         '/attendance/check-in',
-        data: {
-          'user_id': userId,
-          if (classId != null) 'class_id': classId,
-          'latitude': latitude.toString(),
-          'longitude': longitude.toString(),
-          'distance_meters': distanceMeters,
-          'device_id': deviceId,
-          'status': 'hadir',
-        },
+        data: payload,
       );
 
       return response;
@@ -522,6 +538,75 @@ class ApiService {
         'izin': 0,
         'sakit': 0,
         'alpha': 0,
+      };
+    }
+  }
+
+  // ============================================================
+  // 3.2 MONITORING HARIAN GURU PIKET
+  // ============================================================
+
+  Future<Map<String, dynamic>> getPicketDailyMonitoring(
+    String date,
+  ) async {
+    try {
+      final response = await _dio.get(
+        '/picket/daily-monitoring',
+        queryParameters: {
+          'date': date,
+          '_t': DateTime.now().millisecondsSinceEpoch,
+        },
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+            'ngrok-skip-browser-warning': 'true',
+          },
+        ),
+      );
+
+      debugPrint('================ PICKET MONITORING RESPONSE ================');
+      debugPrint('Status: ${response.statusCode}');
+      debugPrint('URL: ${response.requestOptions.uri}');
+      debugPrint('Raw Data: ${response.data}');
+
+      if (response.statusCode == 200 && response.data != null) {
+        final root = _findMap(response.data);
+
+        if (root != null) {
+          final summary = root['summary'];
+          final attendanceList = root['attendance_list'];
+          final leavesList = root['leaves_list'];
+
+          return {
+            'summary': summary is Map ? Map<String, dynamic>.from(summary) : {},
+            'attendance_list': attendanceList is List ? attendanceList : [],
+            'leaves_list': leavesList is List ? leavesList : [],
+          };
+        }
+      }
+
+      return {
+        'summary': {},
+        'attendance_list': [],
+        'leaves_list': [],
+      };
+    } on DioException catch (e) {
+      debugPrint('Gagal mengambil monitoring piket: ${e.message}');
+
+      return {
+        'summary': {},
+        'attendance_list': [],
+        'leaves_list': [],
+      };
+    } catch (e) {
+      debugPrint('Error parsing monitoring piket: $e');
+
+      return {
+        'summary': {},
+        'attendance_list': [],
+        'leaves_list': [],
       };
     }
   }
@@ -728,7 +813,7 @@ class ApiService {
   }
 
   // ============================================================
-  // 7. PENGAJUAN IZIN / SAKIT
+  // 7. PENGAJUAN IZIN / SAKIT (DENGAN VALIDASI WAJIB FILE/FOTO)
   // ============================================================
 
   Future<Response> submitLeavePermit({
@@ -739,6 +824,11 @@ class ApiService {
     File? attachmentFile,
   }) async {
     try {
+      // Validasi wajib lampirkan foto/file di tingkat Service/Client
+      if (attachmentFile == null) {
+        throw Exception('Wajib melampirkan foto / surat bukti untuk pengajuan Izin atau Sakit!');
+      }
+
       final formData = FormData.fromMap({
         'user_id': userId,
         'type': type,
@@ -746,21 +836,19 @@ class ApiService {
         'reason': reason,
       });
 
-      if (attachmentFile != null) {
-        final fileName = attachmentFile.path.split(
-          Platform.pathSeparator,
-        ).last;
+      final fileName = attachmentFile.path.split(
+        Platform.pathSeparator,
+      ).last;
 
-        formData.files.add(
-          MapEntry(
-            'attachment',
-            await MultipartFile.fromFile(
-              attachmentFile.path,
-              filename: fileName,
-            ),
+      formData.files.add(
+        MapEntry(
+          'attachment',
+          await MultipartFile.fromFile(
+            attachmentFile.path,
+            filename: fileName,
           ),
-        );
-      }
+        ),
+      );
 
       final response = await _dio.post(
         '/leave-permit/submit',
@@ -777,6 +865,8 @@ class ApiService {
         e,
         'Gagal mengirim pengajuan izin/sakit.',
       );
+    } catch (e) {
+      rethrow;
     }
   }
 
@@ -836,7 +926,7 @@ class ApiService {
   }
 
   // ============================================================
-  // 8. JADWAL KBM BERDASARKAN KELAS (DIPERBARUI DENGAN DEBUG)
+  // 8. JADWAL KBM BERDASARKAN KELAS
   // ============================================================
 
   Future<List<dynamic>> getKbmByClass(
@@ -879,7 +969,6 @@ class ApiService {
             debugPrint('✅ Berhasil ekstrak KBM dari field "result": ${listResult.length} item');
             return listResult;
           }
-          // Periksa jika ada array/list tersembunyi di dalam map response
           for (var value in data.values) {
             if (value is List) {
               debugPrint('✅ Berhasil ekstrak KBM dari map values: ${value.length} item');
@@ -1075,6 +1164,29 @@ class ApiService {
   }
 
   // ============================================================
+  // 11.1 ADMIN: AMBIL SISWA BERDASARKAN KELAS
+  // ============================================================
+
+  Future<List<dynamic>> getStudentsByClass(int classId) async {
+    try {
+      final response = await _dio.get('/students?class_id=$classId');
+      if (response.statusCode == 200 && response.data != null) {
+        final data = response.data;
+        if (data is Map && data['data'] is List) {
+          return data['data'];
+        }
+        if (data is List) {
+          return data;
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Gagal mengambil daftar siswa: $e');
+      return [];
+    }
+  }
+
+  // ============================================================
   // 12. ADMIN: TAMBAH / UPDATE JADWAL KBM
   // ============================================================
 
@@ -1099,7 +1211,7 @@ class ApiService {
   }
 
   Future<bool> updateKbmSchedule(
-    int scheduleId,
+    dynamic scheduleId,
     Map<String, dynamic> scheduleData,
   ) async {
     try {
@@ -1109,7 +1221,8 @@ class ApiService {
       );
 
       return response.statusCode == 200 ||
-          response.statusCode == 201;
+          response.statusCode == 201 ||
+          (response.data is Map && response.data['success'] == true);
     } on DioException catch (e) {
       debugPrint(
         'Gagal memperbarui jadwal KBM: ${e.message}',
@@ -1124,14 +1237,16 @@ class ApiService {
   // ============================================================
 
   Future<bool> deleteKbmSchedule(
-    int scheduleId,
+    dynamic scheduleId,
   ) async {
     try {
       final response = await _dio.delete(
         '/kbm/$scheduleId',
       );
 
-      return response.statusCode == 200;
+      return response.statusCode == 200 ||
+          response.statusCode == 204 ||
+          (response.data is Map && response.data['success'] == true);
     } on DioException catch (e) {
       debugPrint(
         'Gagal menghapus jadwal: ${e.message}',
@@ -1154,12 +1269,56 @@ class ApiService {
         data: studentData,
       );
 
-      return response.statusCode == 201 &&
-          response.data is Map &&
-          response.data['success'] == true;
+      return response.statusCode == 201 ||
+          (response.statusCode == 200 &&
+              response.data is Map &&
+              response.data['success'] == true);
     } on DioException catch (e) {
       debugPrint(
         'Gagal mendaftarkan siswa baru: ${e.message}',
+      );
+
+      return false;
+    }
+  }
+
+  Future<bool> updateStudent(
+    dynamic studentId,
+    Map<String, dynamic> studentData,
+  ) async {
+    try {
+      final response = await _dio.put(
+        '/admin/students/$studentId',
+        data: studentData,
+      );
+
+      return response.statusCode == 200 ||
+          response.statusCode == 201 ||
+          (response.data is Map && response.data['success'] == true);
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal memperbarui data siswa: ${e.message}',
+      );
+
+      return false;
+    }
+  }
+
+  // ============================================================
+  // 15. ADMIN: HAPUS SISWA
+  // ============================================================
+
+  Future<bool> deleteStudent(dynamic studentId) async {
+    try {
+      final response = await _dio.delete(
+        '/admin/students/$studentId',
+      );
+
+      return response.statusCode == 200 ||
+          (response.data is Map && response.data['success'] == true);
+    } on DioException catch (e) {
+      debugPrint(
+        'Gagal menghapus siswa: ${e.message}',
       );
 
       return false;

@@ -69,7 +69,7 @@ const createKbm = async (req, res) => {
       subject_code = '-';
       jam_ke = jam_ke || 'Istirahat';
       start_time = '09:45';
-      end_time = '10:00';
+      end_time = '10:05';
     } else if (upperSubject === 'PRAMUKA / RAPAT GURU') {
       subject_name = 'PRAMUKA / RAPAT GURU';
       subject_code = '-';
@@ -80,7 +80,7 @@ const createKbm = async (req, res) => {
       subject_name = 'ISHOMA';
       subject_code = '-';
       jam_ke = jam_ke || 'Ishoma';
-      start_time = '12:15';
+      start_time = '12:30';
       end_time = '13:30';
     }
 
@@ -195,7 +195,7 @@ const updateKbm = async (req, res) => {
       start_time = start_time || '06:30';
       end_time = end_time || '07:30';
     } else if (upperSubject.includes('PEMBIASAN')) {
-      subject_name = 'Kegiatan Rutin Pembiasan Pagi'; // Menggunakan AA (Pembiasan)
+      subject_name = 'Kegiatan Rutin Pembiasaan Pagi';
       subject_code = subject_code || '-';
       jam_ke = '0'; // Masuk ke Jam Ke-0
       start_time = start_time || '06:30';
@@ -205,7 +205,7 @@ const updateKbm = async (req, res) => {
       subject_code = '-';
       jam_ke = 'Istirahat';
       start_time = '09:45';
-      end_time = '10:00';
+      end_time = '10:05';
     } else if (upperSubject === 'RAPAT GURU / PRAMUKA') {
       subject_name = 'RAPAT GURU / PRAMUKA';
       subject_code = '-';
@@ -216,7 +216,7 @@ const updateKbm = async (req, res) => {
       subject_name = 'ISHOMA';
       subject_code = '-';
       jam_ke = 'Ishoma';
-      start_time = '12:15';
+      start_time = '12:30';
       end_time = '13:30';
     }
 
@@ -253,7 +253,7 @@ const updateKbm = async (req, res) => {
       }
     }
 
-    // 2. Cek duplikasi / bentrok waktu mulai (start_time)
+    // 2. Cek duplikasi / bentrok waktu mulai (start_time) - dioptimalkan dengan mengabaikan ID sendiri
     const [existingTime] = await db.query(
       'SELECT id FROM kbm WHERE class_id = ? AND day = ? AND start_time = ? AND id != ?',
       [targetClassId, targetDay, formattedStartTime, id]
@@ -265,7 +265,7 @@ const updateKbm = async (req, res) => {
       });
     }
 
-    // 3. Cek bentrok rentang waktu (overlap) saat update
+    // 3. Cek bentrok rentang waktu (overlap) saat update dengan pengecualian ID miliknya sendiri
     const [overlapping] = await db.query(
       `SELECT id FROM kbm 
        WHERE class_id = ? AND day = ? AND id != ?
