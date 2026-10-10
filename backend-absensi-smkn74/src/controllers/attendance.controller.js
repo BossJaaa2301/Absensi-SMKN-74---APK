@@ -1,4 +1,4 @@
-// (Fungsi: Proses Check-in, Check-out, History & Summary Rekap - Aman dari SQL Injection & XSS)
+// (Fungsi: Proses Check-in, Check-out, History, Summary Rekap, & Laporan Rekap Kelas Real-Time Harian/Mingguan/Bulanan)
 
 const db = require('../config/database');
 
@@ -50,7 +50,7 @@ const checkIn = async (req, res) => {
   const totalMinutesNow = currentHour * 60 + currentMinute;
 
   // Konvensi Waktu dalam Menit dari pukul 00:00 WIB
-  const timeStartLimit = 6 * 60;       // 06:00 WIB
+  const timeStartLimit = 6 * 60;      // 06:00 WIB
   const timeNormalLimit = 6 * 60 + 30; // 06:30 WIB
   const timeMaxLateLimit = 7 * 60;     // 07:00 WIB
   const sessionOutStart = 15 * 60;     // 15:00 WIB
@@ -81,10 +81,10 @@ const checkIn = async (req, res) => {
   }
 
   try {
-    // Validasi User ID menggunakan Parameter Binding (Aman dari SQL Injection)
+    // Validasi User ID atau NIS/NIP menggunakan Parameter Binding (Aman dari SQL Injection)
     const [userRows] = await db.query(
-      'SELECT id, name, nis_nip FROM users WHERE TRIM(CAST(id AS CHAR)) = TRIM(?)', 
-      [user_id]
+      'SELECT id, name, nis_nip FROM users WHERE TRIM(CAST(id AS CHAR)) = TRIM(?) OR TRIM(nis_nip) = TRIM(?)', 
+      [user_id, user_id]
     );
     if (userRows.length === 0) {
       return res.status(404).json({ success: false, message: 'QR Code / User ID Tidak Valid!' });
@@ -95,7 +95,7 @@ const checkIn = async (req, res) => {
     // Mencegah absen 2x pada hari yang sama
     const [existing] = await db.query(
       'SELECT id, status FROM attendances WHERE user_id = ? AND date = ?', 
-      [user_id, today]
+      [student.id, today]
     );
     if (existing.length > 0) {
       return res.status(400).json({ 
@@ -104,7 +104,7 @@ const checkIn = async (req, res) => {
       });
     }
 
-    // Tentukan Status Berdasarkan Aturan Waktu:
+    // Tentukan Status Berdasarkan Aturan Waktu (Standarisasi string status 'alpha' agar konsisten)
     let attendanceStatus = 'hadir';
     let attendanceNotes = 'Tepat Waktu';
 
@@ -117,20 +117,20 @@ const checkIn = async (req, res) => {
       attendanceNotes = `Terlambat ${lateMinutes} menit`;
     } else if (totalMinutesNow > timeMaxLateLimit) {
       attendanceStatus = 'alpha';
-      attendanceNotes = `Terlambat pukul ${timeString} WIB - Otomatis Alpha`;
+      attendanceNotes = `Terlambat pukul ${timeString} WIB - Otomatis Alfa`;
     }
 
     // Menyimpan data absensi dengan Prepared Statement (Aman SQL Injection)
     await db.query(`
       INSERT INTO attendances (user_id, date, check_in_time, status, notes, latitude, longitude, distance_meters, device_id, selfie_path, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NOW(), NOW())
-    `, [user_id, today, timeString, attendanceStatus, attendanceNotes, latitude, longitude, distanceVal, device_id || 'SCANNER_APP']);
+    `, [student.id, today, timeString, attendanceStatus, attendanceNotes, latitude, longitude, distanceVal, device_id || 'SCANNER_APP']);
 
     if (attendanceStatus === 'alpha') {
       return res.status(200).json({
         success: false,
         is_alpha: true,
-        message: `Absen Tercatat Alpha! Scan pukul ${timeString} WIB melewati batas jam 07:00 WIB.`,
+        message: `Absen Tercatat Alfa! Scan pukul ${timeString} WIB melewati batas jam 07:00 WIB.`,
         student_name: student.name,
         notes: attendanceNotes,
       });
@@ -148,14 +148,13 @@ const checkIn = async (req, res) => {
   }
 };
 
-// 1.1. Fungsi Check-out (Absen Keluar) pukul 15:00 s.d. 17:00 WIB
+// 1.1. Fungsi Check-out (Absen Keluar)
 const checkOut = async (req, res) => {
   const user_id = sanitizeInput(String(req.body.user_id || ''));
   const latitude = req.body.latitude;
   const longitude = req.body.longitude;
   const distance_meters = req.body.distance_meters;
 
-  // Validasi Radius Maksimal 120 Meter
   const distanceVal = parseFloat(distance_meters || '0');
   if (distanceVal > 120.0) {
     return res.status(400).json({
@@ -164,7 +163,6 @@ const checkOut = async (req, res) => {
     });
   }
 
-  // Dapatkan waktu akurat berbasis zona waktu Asia/Jakarta (WIB)
   const now = new Date();
   const options = { timeZone: 'Asia/Jakarta', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' };
   const formatter = new Intl.DateTimeFormat('en-GB', options);
@@ -173,7 +171,7 @@ const checkOut = async (req, res) => {
   const year = parts.find(p => p.type === 'year').value;
   const month = parts.find(p => p.type === 'month').value;
   const day = parts.find(p => p.type === 'day').value;
-  const today = `${year}-${month}-${day}`; // Format YYYY-MM-DD WIB
+  const today = `${year}-${month}-${day}`;
 
   const currentHour = parseInt(parts.find(p => p.type === 'hour').value, 10);
   const currentMinute = parseInt(parts.find(p => p.type === 'minute').value, 10);
@@ -181,8 +179,6 @@ const checkOut = async (req, res) => {
   const timeString = `${currentHour.toString().padStart(2, '0')}:${currentMinute.toString().padStart(2, '0')}:${currentSecond}`;
 
   const totalMinutesNow = currentHour * 60 + currentMinute;
-
-  // Konvensi Waktu Sesi Absen Keluar: 15:00 sampai 17:00 WIB
   const sessionOutStart = 15 * 60; // 15:00 WIB
   const sessionOutEnd = 17 * 60;   // 17:00 WIB
 
@@ -202,18 +198,17 @@ const checkOut = async (req, res) => {
 
   try {
     const [userRows] = await db.query(
-      'SELECT id, name FROM users WHERE TRIM(CAST(id AS CHAR)) = TRIM(?)', 
-      [user_id]
+      'SELECT id, name FROM users WHERE TRIM(CAST(id AS CHAR)) = TRIM(?) OR TRIM(nis_nip) = TRIM(?)', 
+      [user_id, user_id]
     );
     if (userRows.length === 0) {
       return res.status(404).json({ success: false, message: 'QR Code / User ID Tidak Valid!' });
     }
     const student = userRows[0];
 
-    // Cek apakah siswa sudah melakukan absen masuk hari ini
     const [attendanceRows] = await db.query(
       'SELECT id, status, check_out_time FROM attendances WHERE user_id = ? AND date = ?', 
-      [user_id, today]
+      [student.id, today]
     );
 
     if (attendanceRows.length === 0) {
@@ -225,7 +220,7 @@ const checkOut = async (req, res) => {
 
     const attendanceRecord = attendanceRows[0];
 
-    if (attendanceRecord.status === 'alpha') {
+    if (attendanceRecord.status.toLowerCase() === 'alpha') {
       return res.status(400).json({ 
         success: false, 
         message: `Absen Keluar Ditolak! Status kehadiran hari ini tercatat Alpha.` 
@@ -239,7 +234,6 @@ const checkOut = async (req, res) => {
       });
     }
 
-    // Update kolom check_out_time
     await db.query(`
       UPDATE attendances 
       SET check_out_time = ?, updated_at = NOW() 
@@ -259,7 +253,7 @@ const checkOut = async (req, res) => {
   }
 };
 
-// 2. Fungsi Mengambil Riwayat Absensi (Diperbaiki: Menggunakan c.name untuk menghindari error kolom major)
+// 2. Fungsi Mengambil Riwayat Absensi
 const getHistory = async (req, res) => {
   const user_id = sanitizeInput(req.params.user_id);
   try {
@@ -286,7 +280,7 @@ const getHistory = async (req, res) => {
   }
 };
 
-// 3. Fungsi Rekapitulasi Ringkasan Kehadiran Bulan Ini (Hadir / Izin / Sakit / Alpha)
+// 3. Fungsi Rekapitulasi Ringkasan Kehadiran Bulan Ini (Hanya menghitung status riil 'alpha'/'alfa', tidak mencakup baris kosong)
 const getAttendanceSummary = async (req, res) => {
   try {
     const userId = sanitizeInput(req.params.userId || req.params.user_id);
@@ -295,32 +289,43 @@ const getAttendanceSummary = async (req, res) => {
       return res.status(400).json({ success: false, message: 'User ID tidak valid!' });
     }
 
-    // Mendapatkan bulan aktif saat ini di zona waktu Asia/Jakarta (WIB)
-    const now = new Date();
-    const options = { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' };
-    const formatter = new Intl.DateTimeFormat('en-GB', options);
-    const parts = formatter.formatToParts(now);
-    const year = parts.find(p => p.type === 'year').value;
-    const month = parts.find(p => p.type === 'month').value;
-    const currentMonth = `${year}-${month}`; // Format YYYY-MM WIB
+    // Pencarian mapping ID yang valid (baik dari tabel users maupun students)
+    const [userCheck] = await db.query(
+      `SELECT u.id AS user_id FROM users u 
+       LEFT JOIN students s ON TRIM(s.nis) = TRIM(u.nis_nip) 
+       WHERE u.id = ? OR u.nis_nip = ? OR s.id = ?`, 
+      [userId, userId, userId]
+    );
 
-    // Query Hitung Hadir & Alpha (Aman dari SQL Injection dengan parameter binding)
+    const actualUserId = userCheck.length > 0 ? userCheck[0].user_id : userId;
+
+    // Dapatkan tanggal awal dan akhir bulan berjalan secara dinamis (Format YYYY-MM-DD)
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const startDate = `${year}-${month}-01`;
+    const lastDay = new Date(year, now.getMonth() + 1, 0).getDate();
+    const endDate = `${year}-${month}-${lastDay}`;
+
     const [attendancesRows] = await db.query(`
       SELECT 
-        SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END) AS hadir,
-        SUM(CASE WHEN status = 'alpha' THEN 1 ELSE 0 END) AS alpha
+        SUM(CASE WHEN LOWER(status) = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+        SUM(CASE WHEN LOWER(status) IN ('alpha', 'alfa') THEN 1 ELSE 0 END) AS alpha,
+        SUM(CASE WHEN LOWER(status) IN ('alpha', 'alfa') THEN 1 ELSE 0 END) AS alfa
       FROM attendances
-      WHERE user_id = ? AND DATE_FORMAT(date, '%Y-%m') = ?
-    `, [userId, currentMonth]);
+      WHERE (user_id = ? OR user_id = ?) 
+      AND date BETWEEN ? AND ?
+    `, [userId, actualUserId, startDate, endDate]);
 
-    // Query Hitung Izin & Sakit yang sudah disetujui (approved) dari leave_permits
     const [leaveRows] = await db.query(`
       SELECT 
-        SUM(CASE WHEN type = 'izin' THEN 1 ELSE 0 END) AS izin,
-        SUM(CASE WHEN type = 'sakit' THEN 1 ELSE 0 END) AS sakit
+        SUM(CASE WHEN LOWER(type) = 'izin' THEN 1 ELSE 0 END) AS izin,
+        SUM(CASE WHEN LOWER(type) = 'sakit' THEN 1 ELSE 0 END) AS sakit
       FROM leave_permits
-      WHERE user_id = ? AND DATE_FORMAT(date, '%Y-%m') = ? AND status = 'approved'
-    `, [userId, currentMonth]);
+      WHERE (user_id = ? OR user_id = ?) 
+      AND date BETWEEN ? AND ? 
+      AND LOWER(status) = 'approved'
+    `, [userId, actualUserId, startDate, endDate]);
 
     const hadir = parseInt(attendancesRows[0]?.hadir || 0, 10);
     const alpha = parseInt(attendancesRows[0]?.alpha || 0, 10);
@@ -333,7 +338,8 @@ const getAttendanceSummary = async (req, res) => {
         hadir: hadir,
         izin: izin,
         sakit: sakit,
-        alpha: alpha
+        alpha: alpha,
+        alfa: alpha
       }
     });
   } catch (error) {
@@ -342,4 +348,141 @@ const getAttendanceSummary = async (req, res) => {
   }
 };
 
-module.exports = { checkIn, checkOut, getHistory, getAttendanceSummary };
+// 4. PEMBARUAN: Fungsi Rekap Kehadiran Berdasarkan Kelas (Memperbaiki error parsing class_id menjadi int)
+const getClassAttendanceReport = async (req, res) => {
+  try {
+    const rawClassId = sanitizeInput(req.query.class_id || req.query.class_name || '');
+    const periode = sanitizeInput(req.query.periode || 'harian').toLowerCase();
+    const dateInput = sanitizeInput(req.query.date || req.query.tanggal || '');
+
+    if (!rawClassId || !dateInput) {
+      return res.status(400).json({ success: false, message: 'Parameter class_id dan date/tanggal wajib diisi!' });
+    }
+
+    // Parsing class_id menjadi Integer untuk memastikan konsistensi tipe data di sisi Flutter
+    const classId = parseInt(rawClassId, 10);
+
+    const [yearStr, monthStr, dayStr] = dateInput.split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10) - 1; 
+    const day = parseInt(dayStr, 10);
+
+    const targetDate = new Date(year, month, day);
+    let startDate, endDate;
+
+    if (periode === 'mingguan' || periode === 'weekly') {
+      const dayOfWeek = targetDate.getDay();
+      const diffToMonday = targetDate.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+      
+      const start = new Date(year, month, diffToMonday);
+      const end = new Date(year, month, diffToMonday + 6);
+
+      startDate = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+      endDate = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    } else if (periode === 'bulanan' || periode === 'monthly') {
+      const start = new Date(year, month, 1);
+      const end = new Date(year, month + 1, 0);
+
+      startDate = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+      endDate = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    } else {
+      startDate = dateInput;
+      endDate = dateInput;
+    }
+
+    if (periode === 'harian' || periode === 'daily') {
+      const query = `
+        SELECT 
+            s.id AS student_id,
+            s.name AS student_name,
+            COALESCE(s.nis_nip, '-') AS nisn,
+            COALESCE(a.status, 'belum absen') AS status,
+            COALESCE(a.check_in_time, '-') AS check_in_time,
+            COALESCE(a.check_out_time, '-') AS check_out_time,
+            COALESCE(a.notes, '-') AS notes
+        FROM users s
+        LEFT JOIN attendances a ON s.id = a.user_id AND DATE(a.date) = ?
+        WHERE s.class_id = ? AND (s.role = 'student' OR s.role = 'siswa' OR s.role IS NULL)
+        ORDER BY s.name ASC;
+      `;
+      const [rows] = await db.query(query, [startDate, classId]);
+      
+      return res.status(200).json({
+        success: true,
+        class_id: classId,
+        period_type: periode,
+        target_date: startDate,
+        count: rows.length,
+        data: rows
+      });
+    } else {
+      const query = `
+        SELECT 
+          s.id AS student_id,
+          s.name AS student_name,
+          COALESCE(s.nis_nip, '-') AS nisn,
+          COALESCE(h.total_hadir, 0) AS total_hadir,
+          COALESCE(l_izin.total_izin, 0) AS total_izin,
+          COALESCE(l_sakit.total_sakit, 0) AS total_sakit,
+          COALESCE(a_alpha.total_alpha, 0) AS total_alpha
+        FROM users s
+        LEFT JOIN (
+          SELECT user_id, COUNT(DISTINCT id) AS total_hadir 
+          FROM attendances 
+          WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(status) = 'hadir' 
+          GROUP BY user_id
+        ) h ON CAST(h.user_id AS CHAR) = CAST(s.id AS CHAR)
+        LEFT JOIN (
+          SELECT user_id, COUNT(DISTINCT id) AS total_alpha 
+          FROM attendances 
+          WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(status) IN ('alpha', 'alfa')
+          GROUP BY user_id
+        ) a_alpha ON CAST(a_alpha.user_id AS CHAR) = CAST(s.id AS CHAR)
+        LEFT JOIN (
+          SELECT user_id, COUNT(DISTINCT id) AS total_izin 
+          FROM leave_permits 
+          WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(type) = 'izin' AND LOWER(status) = 'approved' 
+          GROUP BY user_id
+        ) l_izin ON CAST(l_izin.user_id AS CHAR) = CAST(s.id AS CHAR)
+        LEFT JOIN (
+          SELECT user_id, COUNT(DISTINCT id) AS total_sakit 
+          FROM leave_permits 
+          WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(type) = 'sakit' AND LOWER(status) = 'approved' 
+          GROUP BY user_id
+        ) l_sakit ON CAST(l_sakit.user_id AS CHAR) = CAST(s.id AS CHAR)
+        WHERE s.class_id = ? AND (s.role = 'student' OR s.role = 'siswa' OR s.role IS NULL)
+        GROUP BY s.id, s.name, s.nis_nip
+        ORDER BY s.name ASC
+      `;
+
+      const [rows] = await db.query(query, [
+        startDate, endDate, // hadir
+        startDate, endDate, // alpha
+        startDate, endDate, // izin
+        startDate, endDate, // sakit
+        classId
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        class_id: classId,
+        period_type: periode,
+        target_date: startDate,
+        count: rows.length,
+        data: rows
+      });
+    }
+
+  } catch (error) {
+    console.error('❌ Error Class Attendance Report:', error);
+    return res.status(500).json({ success: false, message: `Gagal memuat laporan kelas: ${error.message}` });
+  }
+};
+
+module.exports = { 
+  checkIn, 
+  checkOut, 
+  getHistory, 
+  getAttendanceSummary, 
+  getClassAttendanceReport 
+};

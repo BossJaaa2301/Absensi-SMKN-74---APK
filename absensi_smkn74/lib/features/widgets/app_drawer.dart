@@ -77,19 +77,6 @@ class AppDrawer extends StatelessWidget {
                 ),
                 if (role == 'siswa') ...[
                   ListTile(
-                    leading: const Icon(Icons.qr_code_scanner_rounded),
-                    title: const Text('Absen Masuk (Scan QR)'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ScanQrScreen(userData: userData),
-                        ),
-                      );
-                    },
-                  ),
-                  ListTile(
                     leading: const Icon(Icons.qr_code_rounded),
                     title: const Text('Kartu QR Digital Saya'),
                     onTap: () {
@@ -133,9 +120,30 @@ class AppDrawer extends StatelessWidget {
                 ],
                 if (role == 'guru') ...[
                   ListTile(
-                    leading: const Icon(Icons.qr_code_2_rounded),
-                    title: const Text('Generate QR Code Kelas'),
-                    onTap: () => Navigator.pop(context),
+                    leading: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF1E3A8A)),
+                    title: const Text('Scan Absen Masuk Siswa'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ScanQrScreen(userData: userData, isCheckOut: false),
+                        ),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.logout_rounded, color: Colors.orange),
+                    title: const Text('Scan Absen Keluar Siswa'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ScanQrScreen(userData: userData, isCheckOut: true),
+                        ),
+                      );
+                    },
                   ),
                   ListTile(
                     leading: const Icon(Icons.fact_check_rounded),

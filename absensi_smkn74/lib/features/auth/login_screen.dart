@@ -114,8 +114,8 @@ class _LoginScreenState extends State<LoginScreen>
         targetDashboard = AdminDashboard(userData: userData);
       } else if (role == 'piket' || role == 'guru_piket') {
         targetDashboard = PicketDashboardScreen(userData: userData);
-      } else if (role == 'guru') {
-        targetDashboard = TeacherDashboard(userData: userData);
+      } else if (role == 'guru' || role == 'teacher') {
+        targetDashboard = TeacherDashboardScreen(teacherData: userData);
       } else {
         targetDashboard = StudentDashboard(userData: userData);
       }

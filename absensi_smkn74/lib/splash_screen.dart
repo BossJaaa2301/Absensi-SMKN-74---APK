@@ -15,6 +15,7 @@ class _SplashScreenState extends State<SplashScreen> {
     
     // Mengatur durasi tampilan splash screen (3 detik) sebelum pindah ke halaman login
     Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (context) => const LoginPage()),
       );
@@ -24,9 +25,24 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0B132B), // Warna latar belakang gelap
       body: Stack(
         children: [
+          // 1. Background Foto Sekolah (Penuhi Layar)
+          Positioned.fill(
+            child: Image.asset(
+              'assets/sekolah_bg.png', // Disesuaikan dengan pubspec.yaml
+              fit: BoxFit.cover,
+            ),
+          ),
+
+          // 2. Overlay Gelap Semi-Transparan (Agar teks dan logo lebih kontras terbaca)
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.5), // Sesuaikan tingkat kegelapan (0.0 - 1.0)
+            ),
+          ),
+
+          // 3. Konten Utama (Logo, Teks, dan Badge)
           Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
@@ -48,7 +64,7 @@ class _SplashScreenState extends State<SplashScreen> {
                       ],
                     ),
                     child: Image.asset(
-                      'assets/images/logo.png', // Sesuaikan path logo Anda di pubspec.yaml
+                      'assets/logo.jpeg', // Disesuaikan dengan ekstensi dan path pubspec.yaml
                       width: 90,
                       height: 90,
                       fit: BoxFit.contain,

@@ -6,16 +6,17 @@ class ManageScheduleListScreen extends StatefulWidget {
   const ManageScheduleListScreen({super.key});
 
   @override
-  State<ManageScheduleListScreen> createState() => _ManageScheduleListScreenState();
+  State<ManageScheduleListScreen> createState() =>
+      _ManageScheduleListScreenState();
 }
 
 class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
   final ApiService _apiService = ApiService();
-  
+
   List<dynamic> _classList = [];
   List<dynamic> _scheduleList = [];
   bool _isLoading = true;
-  
+
   int? _selectedClassId;
   String _selectedDay = 'Senin';
 
@@ -63,7 +64,7 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
     setState(() => _isLoading = true);
     try {
       final rawList = await _apiService.getKbmByClass(_selectedClassId!);
-      
+
       // Filter jadwal berdasarkan hari yang dipilih oleh admin
       setState(() {
         _scheduleList = rawList.where((item) {
@@ -92,9 +93,14 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Hapus Jadwal'),
-        content: const Text('Apakah Anda yakin ingin menghapus jadwal KBM ini dari sistem?'),
+        content: const Text(
+          'Apakah Anda yakin ingin menghapus jadwal KBM ini dari sistem?',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Hapus', style: TextStyle(color: Colors.red)),
@@ -114,14 +120,16 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
           _fetchSchedules(); // Refresh list
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Gagal menghapus jadwal dari server.')),
+            const SnackBar(
+              content: Text('Gagal menghapus jadwal dari server.'),
+            ),
           );
         }
       } catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Terjadi kesalahan: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Terjadi kesalahan: $e')));
       }
     }
   }
@@ -131,7 +139,9 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Kelola Jadwal KBM (CRUD)'),
+        title: Text(
+          'Kelola Jadwal KBM (CRUD)',
+        ),
         backgroundColor: const Color(0xFF1E3A8A),
         foregroundColor: Colors.white,
       ),
@@ -148,8 +158,13 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
                   initialValue: _selectedClassId,
                   decoration: InputDecoration(
                     labelText: 'Pilih Kelas',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                   ),
                   items: _classList.map<DropdownMenuItem<int>>((cls) {
                     return DropdownMenuItem<int>(
@@ -201,91 +216,155 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _scheduleList.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Belum ada jadwal KBM untuk kelas & hari ini.',
-                          style: TextStyle(color: Colors.grey),
+                ? Center(
+                    child: Text(
+                      'Belum ada jadwal KBM untuk kelas & hari ini.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: _scheduleList.length,
+                    itemBuilder: (context, index) {
+                      final item = _scheduleList[index];
+
+                      // Bersihkan teks menggunakan _cleanString agar entity HTML teratasi
+                      final subjectName = _cleanString(
+                        item['subject_name']?.toString() ?? '-',
+                      );
+                      final subjectCode = _cleanString(
+                        item['subject_code']?.toString() ?? '-',
+                      );
+
+                      final startTime =
+                          item['start_time']?.toString().substring(0, 5) ??
+                          '00:00';
+                      final endTime =
+                          item['end_time']?.toString().substring(0, 5) ??
+                          '00:00';
+                      final jamKe = (item['jam_ke'] ?? '').toString().trim();
+
+                      // Cek apakah aktivitas khusus yang tidak perlu menampilkan teks Sesi / Jam Ke-
+                      final upperSubject = subjectName.toUpperCase();
+                      final bool isHapusSesi =
+                          upperSubject.contains('UPACARA') ||
+                          upperSubject.contains('ISTIRAHAT') ||
+                          upperSubject.contains('ISHOMA') ||
+                          upperSubject.contains('PEMBIASAAN') ||
+                          upperSubject.contains('PRAMUKA') ||
+                          upperSubject.contains('RAPAT GURU') ||
+                          jamKe == '0' ||
+                          jamKe.isEmpty;
+
+                      return Card(
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: Colors.grey.shade200),
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: _scheduleList.length,
-                        itemBuilder: (context, index) {
-                          final item = _scheduleList[index];
-                          
-                          // Bersihkan teks menggunakan _cleanString agar entity HTML teratasi
-                          final subjectName = _cleanString(item['subject_name']?.toString() ?? '-');
-                          final subjectCode = _cleanString(item['subject_code']?.toString() ?? '-');
-                          
-                          final startTime = item['start_time']?.toString().substring(0, 5) ?? '00:00';
-                          final endTime = item['end_time']?.toString().substring(0, 5) ?? '00:00';
-                          final jamKe = (item['jam_ke'] ?? '').toString().trim();
-
-                          // Cek apakah aktivitas khusus yang tidak perlu menampilkan teks Sesi / Jam Ke-
-                          final upperSubject = subjectName.toUpperCase();
-                          final bool isHapusSesi = upperSubject.contains('UPACARA') ||
-                                                  upperSubject.contains('ISTIRAHAT') ||
-                                                  upperSubject.contains('ISHOMA') ||
-                                                  upperSubject.contains('PEMBIASAAN') ||
-                                                  upperSubject.contains('PRAMUKA') ||
-                                                  upperSubject.contains('RAPAT GURU') ||
-                                                  jamKe == '0' ||
-                                                  jamKe.isEmpty;
-
-                          return Card(
-                            elevation: 0,
-                            margin: const EdgeInsets.only(bottom: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(color: Colors.grey.shade200),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.all(16),
+                          title: Text(
+                            subjectName.toUpperCase(),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
                             ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.all(16),
-                              title: Text(
-                                subjectName.toUpperCase(),
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 4),
+                              Text(
+                                'Waktu: $startTime - $endTime WIB',
+                                style: const TextStyle(fontSize: 12),
                               ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 4),
-                                  Text('Waktu: $startTime - $endTime WIB', style: const TextStyle(fontSize: 12)),
-                                  Text('Keterangan: $subjectCode', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                                  
-                                  // Label Sesi hanya dirender jika BUKAN aktivitas khusus
-                                  if (!isHapusSesi) ...[
-                                    const SizedBox(height: 4),
-                                    Text('Sesi: Jam Ke-$jamKe', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.blue)),
-                                  ],
-                                ],
+                              Text(
+                                'Keterangan: $subjectCode',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey,
+                                ),
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  // Tombol Update / Edit
-                                  IconButton(
-                                    icon: const Icon(Icons.edit, color: Colors.orange),
-                                    onPressed: () async {
-                                      await Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => ManageKbmScreen(scheduleData: item),
+                              if (item['teacher_name'] != null &&
+                                  item['teacher_name']
+                                      .toString()
+                                      .trim()
+                                      .isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.person_pin_rounded,
+                                      size: 14,
+                                      color: Color(0xFF1E3A8A),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        'Guru: ${_cleanString(item['teacher_name'].toString())}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF1E3A8A),
                                         ),
-                                      );
-                                      _fetchSchedules(); // Refresh setelah kembali
-                                    },
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+
+                              // Label Sesi hanya dirender jika BUKAN aktivitas khusus
+                              if (!isHapusSesi) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Sesi: Jam Ke-$jamKe',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.blue,
                                   ),
-                                  // Tombol Delete
-                                  IconButton(
-                                    icon: const Icon(Icons.delete, color: Colors.red),
-                                    onPressed: () => _deleteSchedule(item['id']),
-                                  ),
-                                ],
+                                ),
+                              ],
+                            ],
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Tombol Update / Edit
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.edit,
+                                  color: Colors.orange,
+                                ),
+                                onPressed: () async {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ManageKbmScreen(
+                                        scheduleData: item,
+                                      ),
+                                    ),
+                                  );
+                                  _fetchSchedules(); // Refresh setelah kembali
+                                },
                               ),
-                            ),
-                          );
-                        },
-                      ),
+                              // Tombol Delete
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete,
+                                  color: Colors.red,
+                                ),
+                                onPressed: () => _deleteSchedule(item['id']),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),
@@ -295,12 +374,17 @@ class _ManageScheduleListScreenState extends State<ManageScheduleListScreen> {
         onPressed: () async {
           await Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) => const ManageKbmScreen()),
+            MaterialPageRoute(
+              builder: (_) => const ManageKbmScreen(),
+            ),
           );
           _fetchSchedules(); // Refresh list setelah menambah jadwal baru
         },
         icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Tambah Jadwal', style: TextStyle(color: Colors.white)),
+        label: const Text(
+          'Tambah Jadwal',
+          style: TextStyle(color: Colors.white),
+        ),
       ),
     );
   }

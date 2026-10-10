@@ -1,4 +1,4 @@
-//(Fungsi: Koneksi MySQL Pool & Tes Koneksi)
+// (Fungsi: Koneksi MySQL Pool & Tes Koneksi)
 
 const mysql = require('mysql2/promise');
 require('dotenv').config();
@@ -9,6 +9,7 @@ const db = mysql.createPool({
   user: process.env.DB_USER || 'root',
   password: String(process.env.DB_PASSWORD ?? process.env.DB_PASS ?? ''),
   database: process.env.DB_NAME || 'db_absensi_smkn74',
+  timezone: '+07:00', // ⬅️ Tambahan untuk kunci zona waktu ke WIB (GMT+7)
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,

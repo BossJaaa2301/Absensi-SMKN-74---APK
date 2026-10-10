@@ -15,6 +15,14 @@ class ScanQrScreen extends StatefulWidget {
     this.isCheckOut = false, // Default false (Absen Masuk)
   });
 
+  static bool isCheckOutTimeAllowed(DateTime dateTime) {
+    final currentTimeInMinutes = dateTime.hour * 60 + dateTime.minute;
+    const startTimeInMinutes = 15 * 60; // 15.00 WIB
+    const endTimeInMinutes = 17 * 60; // 17.00 WIB
+
+    return currentTimeInMinutes >= startTimeInMinutes && currentTimeInMinutes <= endTimeInMinutes;
+  }
+
   @override
   State<ScanQrScreen> createState() => _ScanQrScreenState();
 }
@@ -35,25 +43,25 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     }
   }
 
+  // Helper untuk mengubah kata alpha/Alpha menjadi Alfa secara rapi pada pesan error/sukses
+  String _formatMessage(String message) {
+    return message
+        .replaceAll(RegExp('alpha', caseSensitive: false), 'Alfa')
+        .replaceAll(RegExp('alfa', caseSensitive: false), 'Alfa');
+  }
+
   // Fungsi Validasi Waktu Pulang (Pukul 15.00 - 17.00 WIB) saat Halaman Dibuka
   void _validateCheckOutTimeOnOpen() {
     final now = DateTime.now();
-    final currentHour = now.hour;
-    final currentMinute = now.minute;
-    final currentTimeInMinutes = currentHour * 60 + currentMinute;
 
-    const startTimeInMinutes = 15 * 60; // 15.00 WIB
-    const endTimeInMinutes = 17 * 60;   // 17.00 WIB
+    if (!ScanQrScreen.isCheckOutTimeAllowed(now)) {
+      final message = now.hour * 60 + now.minute < 15 * 60
+          ? 'Absen keluar (pulang) belum dibuka.\nJam absensi keluar dimulai pukul 15.00 s.d 17.00 WIB.'
+          : 'Waktu absensi keluar hari ini sudah ditutup pada pukul 17.00 WIB.';
 
-    if (currentTimeInMinutes < startTimeInMinutes) {
       _showTimeWarningDialog(
-        'Belum Waktunya Pulang',
-        'Absen keluar (pulang) belum dibuka.\nJam absensi keluar dimulai pukul 15.00 s.d 17.00 WIB.',
-      );
-    } else if (currentTimeInMinutes > endTimeInMinutes) {
-      _showTimeWarningDialog(
-        'Waktu Absen Berakhir',
-        'Waktu absensi keluar hari ini sudah ditutup pada pukul 17.00 WIB.',
+        now.hour * 60 + now.minute < 15 * 60 ? 'Belum Waktunya Pulang' : 'Waktu Absen Berakhir',
+        message,
       );
     }
   }
@@ -76,7 +84,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
             ),
           ],
         ),
-        content: Text(message, style: const TextStyle(fontSize: 14)),
+        content: Text(_formatMessage(message), style: const TextStyle(fontSize: 14)),
         actions: [
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -144,19 +152,9 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     if (_isProcessing) return;
 
     // Validasi ulang jam kepulangan saat tombol scan ditekan
-    if (widget.isCheckOut) {
-      final now = DateTime.now();
-      final currentHour = now.hour;
-      final currentMinute = now.minute;
-      final currentTimeInMinutes = currentHour * 60 + currentMinute;
-
-      const startTimeInMinutes = 15 * 60; // 15.00
-      const endTimeInMinutes = 17 * 60;   // 17.00
-
-      if (currentTimeInMinutes < startTimeInMinutes || currentTimeInMinutes > endTimeInMinutes) {
-        _showErrorDialog('Belum waktunya melakukan absen keluar (pulang).\nJam absensi keluar valid pukul 15.00 - 17.00 WIB.');
-        return;
-      }
+    if (widget.isCheckOut && !ScanQrScreen.isCheckOutTimeAllowed(DateTime.now())) {
+      _showErrorDialog('Belum waktunya melakukan absen keluar (pulang).\nJam absensi keluar valid pukul 15.00 - 17.00 WIB.');
+      return;
     }
 
     setState(() => _isProcessing = true);
@@ -173,20 +171,26 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
           if (firstItem is Map) {
             studentData = Map<String, dynamic>.from(firstItem);
           } else {
-            studentData = {'user_id': int.tryParse(firstItem.toString()) ?? 1};
+            studentData = {'user_id': firstItem.toString()};
           }
         } else {
-          studentData = {'user_id': int.tryParse(rawQrValue) ?? 1};
+          studentData = {'user_id': rawQrValue.trim()};
         }
       } catch (_) {
-        studentData = {'user_id': int.tryParse(rawQrValue) ?? 1};
+        studentData = {'user_id': rawQrValue.trim()};
       }
 
-      dynamic rawId = studentData['user_id'] ?? studentData['id'] ?? widget.userData['id'] ?? 1;
-      int studentId = int.tryParse(rawId.toString()) ?? 1;
-      
-      dynamic rawClassId = studentData['class_id'] ?? widget.userData['class_id'] ?? 1;
-      int classId = int.tryParse(rawClassId.toString()) ?? 1;
+      // Ambil ID siswa dari data QR yang discan
+      dynamic rawId = studentData['user_id'] ?? studentData['id'] ?? studentData['nis_nip'] ?? studentData['nis'];
+      if (rawId == null || rawId.toString().trim().isEmpty) {
+        rawId = rawQrValue.trim();
+      }
+
+      final String scannedStudentName = (studentData['name'] ?? '').toString();
+      final String scannedClassName = (studentData['class_name'] ?? '').toString();
+
+      dynamic rawClassId = studentData['class_id'];
+      int? classId = rawClassId != null ? int.tryParse(rawClassId.toString()) : null;
 
       // 2.2. Ambil Posisi GPS Perangkat + Cek Fake GPS
       Position position = await _getCurrentLocation().timeout(
@@ -214,20 +218,22 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
       // Validasi Radius Rigit
       if (effectiveDistance > AppConstants.maxRadiusMeters) {
         throw Exception(
-          'Absen Tertolak! Posisi Anda ${rawDistance.round()}m di luar radius SMKN 74 Jakarta (Maksimal ${AppConstants.maxRadiusMeters.toInt()} meter).',
+          'Absen Tertolak! Posisi Guru/Perangkat ${rawDistance.round()}m di luar radius SMKN 74 Jakarta (Maksimal ${AppConstants.maxRadiusMeters.toInt()} meter).',
         );
       }
 
       // 2.5. Kirim Payload JSON ke Backend
       final Map<String, dynamic> payload = {
-        'user_id': studentId,
-        'class_id': classId,
+        'user_id': rawId,
         'status': 'hadir',
         'latitude': position.latitude.toString(),
         'longitude': position.longitude.toString(),
         'distance_meters': effectiveDistance,
-        'device_id': 'SCANNER_DEVICE_APP',
+        'device_id': 'TEACHER_SCANNER_APP',
       };
+      if (classId != null) {
+        payload['class_id'] = classId;
+      }
 
       // PEMANGGILAN API DINAMIS: Berdasarkan mode isCheckOut (Masuk atau Keluar)
       final response = widget.isCheckOut
@@ -236,19 +242,36 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
 
       if (mounted) {
         bool isSuccess = false;
+        bool isAlpha = false;
+        String successMessage = 'Absensi siswa berhasil dicatat.';
         String errorMessage = 'Gagal mencatat absensi di server.';
+        String resolvedStudentName = scannedStudentName;
 
         // AMAN DARI ERROR INDEX STRING: Pengecekan tipe data respons secara menyeluruh
         final resData = response.data;
         if (resData != null) {
           if (resData is Map) {
             isSuccess = resData['success'] == true;
-            errorMessage = resData['message']?.toString() ?? errorMessage;
+            isAlpha = resData['is_alpha'] == true;
+            if (resData['student_name'] != null && resData['student_name'].toString().isNotEmpty) {
+              resolvedStudentName = resData['student_name'].toString();
+            }
+            if (resData['message'] != null) {
+              successMessage = resData['message'].toString();
+              errorMessage = resData['message'].toString();
+            }
           } else if (resData is List && resData.isNotEmpty) {
             final firstItem = resData[0];
             if (firstItem is Map) {
               isSuccess = firstItem['success'] == true;
-              errorMessage = firstItem['message']?.toString() ?? errorMessage;
+              isAlpha = firstItem['is_alpha'] == true;
+              if (firstItem['student_name'] != null && firstItem['student_name'].toString().isNotEmpty) {
+                resolvedStudentName = firstItem['student_name'].toString();
+              }
+              if (firstItem['message'] != null) {
+                successMessage = firstItem['message'].toString();
+                errorMessage = firstItem['message'].toString();
+              }
             }
           } else if (resData is bool) {
             isSuccess = resData;
@@ -262,7 +285,12 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
         }
 
         if (isSuccess) {
-          _showSuccessDialog(); 
+          _showSuccessDialog(
+            studentName: resolvedStudentName.isNotEmpty ? resolvedStudentName : 'Siswa',
+            className: scannedClassName,
+            message: successMessage,
+            isAlpha: isAlpha,
+          ); 
         } else {
           throw Exception(errorMessage);
         }
@@ -281,66 +309,131 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     }
   }
 
-  // 3. Pop-Up SweetAlert Ceklis Berhasil
-  void _showSuccessDialog() {
+  // 3. Pop-Up SweetAlert Ceklis Berhasil (Mendukung Multi-scan untuk Guru)
+  void _showSuccessDialog({
+    required String studentName,
+    required String className,
+    required String message,
+    required bool isAlpha,
+  }) {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 72,
-                height: 72,
+                width: 68,
+                height: 68,
                 decoration: BoxDecoration(
-                  color: Colors.green.shade50,
+                  color: isAlpha ? Colors.red.shade50 : Colors.green.shade50,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.green.shade400, width: 3),
+                  border: Border.all(
+                    color: isAlpha ? Colors.red.shade400 : Colors.green.shade400,
+                    width: 3,
+                  ),
                 ),
                 child: Icon(
-                  Icons.check_rounded,
-                  color: Colors.green.shade600,
-                  size: 48,
+                  isAlpha ? Icons.warning_amber_rounded : Icons.check_rounded,
+                  color: isAlpha ? Colors.red.shade600 : Colors.green.shade600,
+                  size: 42,
                 ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                widget.isCheckOut
+                    ? 'Absen Keluar Berhasil'
+                    : (isAlpha ? 'Absen Terlambat (Alfa)' : 'Berhasil Hadir!'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isAlpha ? Colors.red.shade800 : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      studentName,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1E3A8A),
+                      ),
+                    ),
+                    if (className.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Kelas: $className',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _formatMessage(message),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
               ),
               const SizedBox(height: 20),
-              const Text(
-                'Berhasil Absen',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green.shade600,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    elevation: 0,
-                  ),
-                  onPressed: () {
-                    Navigator.pop(context); // Tutup Dialog
-                    Navigator.pop(context, true); // Kirim sinyal true ke dashboard
-                  },
-                  child: const Text(
-                    'OK',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+              // Tombol Aksi: Lanjut Scan Siswa Berikutnya & Selesai
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        side: const BorderSide(color: Color(0xFF94A3B8)),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(context); // Tutup dialog
+                        Navigator.pop(context, true); // Kembali ke dashboard guru dengan sinyal refresh
+                      },
+                      child: const Text(
+                        'Selesai',
+                        style: TextStyle(color: Color(0xFF475569), fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1E3A8A),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        elevation: 0,
+                      ),
+                      onPressed: () {
+                        Navigator.pop(context); // Tutup Dialog
+                        // Nyalakan kembali kamera untuk memindai siswa berikutnya
+                        try {
+                          cameraController.start();
+                        } catch (_) {}
+                      },
+                      child: const Text(
+                        'Scan Berikutnya',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -349,8 +442,10 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     );
   }
 
-  // 4. Pop-Up Dialog Error / Gagal Absen
+  // 4. Pop-Up Dialog Error / Gagal Absen (Diterapkan _formatMessage di sini)
   void _showErrorDialog(String errorMessage) {
+    final formattedMessage = _formatMessage(errorMessage);
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -368,7 +463,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
             ),
           ],
         ),
-        content: Text(errorMessage, style: const TextStyle(fontSize: 14)),
+        content: Text(formattedMessage, style: const TextStyle(fontSize: 14)),
         actions: [
           ElevatedButton(
             style: ElevatedButton.styleFrom(

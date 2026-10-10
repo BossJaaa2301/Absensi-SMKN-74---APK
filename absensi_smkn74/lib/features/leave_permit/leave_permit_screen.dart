@@ -101,7 +101,8 @@ class _LeavePermitScreenState extends State<LeavePermitScreen> {
     try {
       final userId = widget.userData['id'] ?? widget.userData['nis_nip'];
       
-      await _apiService.submitLeavePermit(
+      // Mengambil respons Dio dari API service
+      final response = await _apiService.submitLeavePermit(
         userId: userId.toString(),
         type: _permitType,
         date: _selectedDate!.toIso8601String().split('T')[0],
@@ -111,18 +112,38 @@ class _LeavePermitScreenState extends State<LeavePermitScreen> {
 
       if (!mounted) return;
 
+      final responseData = response.data;
+      final message = (responseData != null && responseData['message'] != null)
+          ? responseData['message'].toString()
+          : 'Pengajuan izin/sakit berhasil dikirim! Menunggu konfirmasi.';
+
+      // Deteksi jika pesan dari backend merupakan penolakan (misal karena Alfa)
+      bool isRejected = message.toLowerCase().contains('alfa') || message.toLowerCase().contains('ditolak');
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pengajuan izin/sakit berhasil dikirim! Menunggu konfirmasi.'),
-          backgroundColor: Colors.green,
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isRejected ? Colors.redAccent : Colors.green,
+          duration: const Duration(seconds: 4),
         ),
       );
 
-      Navigator.pop(context);
+      // Hanya tutup halaman jika berhasil (bukan ditolak)
+      if (!isRejected) {
+        Navigator.pop(context);
+      }
     } catch (e) {
       if (!mounted) return;
+
+      // Menangkap dan membersihkan teks error dari backend
+      String errorMessage = e.toString().replaceAll('Exception: ', '');
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mengirim pengajuan: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text(errorMessage),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 4),
+        ),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);

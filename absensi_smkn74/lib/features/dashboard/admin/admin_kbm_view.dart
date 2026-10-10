@@ -5,7 +5,8 @@ import '../../../../core/network/api_service.dart';
 // HALAMAN FORM KELOLA, TAMBAH & EDIT JADWAL KBM OLEH ADMIN
 // -------------------------------------------------------------------------
 class ManageKbmScreen extends StatefulWidget {
-  final Map<String, dynamic>? scheduleData; // Jika null = Mode Tambah, Jika ada isi = Mode Edit
+  final Map<String, dynamic>?
+      scheduleData; // Jika null = Mode Tambah, Jika ada isi = Mode Edit
 
   const ManageKbmScreen({super.key, this.scheduleData});
 
@@ -27,8 +28,12 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
 
   final TextEditingController _subjectNameController = TextEditingController();
   final TextEditingController _subjectCodeController = TextEditingController();
-  final TextEditingController _startTimeController = TextEditingController(text: '07:30');
-  final TextEditingController _endTimeController = TextEditingController(text: '08:15');
+  final TextEditingController _startTimeController = TextEditingController(
+    text: '07:30',
+  );
+  final TextEditingController _endTimeController = TextEditingController(
+    text: '08:15',
+  );
 
   // Daftar opsi Jam Ke / Sesi yang menampung semua variasi dari database
   final List<String> _jamOptions = [
@@ -76,27 +81,40 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
           if (_classList.isNotEmpty) {
             if (widget.scheduleData != null) {
               final data = widget.scheduleData!;
-              _selectedClassId = int.tryParse(data['class_id']?.toString() ?? _classList[0]['id'].toString());
+              _selectedClassId = int.tryParse(
+                data['class_id']?.toString() ?? _classList[0]['id'].toString(),
+              );
               _selectedDay = data['day']?.toString() ?? 'Senin';
-              
+
               // Bersihkan teks subject_name dan subject_code dari HTML entities
-              _subjectNameController.text = _cleanString(data['subject_name']?.toString());
-              _subjectCodeController.text = _cleanString(data['subject_code']?.toString() ?? '-');
-              
+              _subjectNameController.text = _cleanString(
+                data['subject_name']?.toString(),
+              );
+              _subjectCodeController.text = _cleanString(
+                data['subject_code']?.toString() ?? '-',
+              );
+
               final rawStartTime = data['start_time']?.toString() ?? '07:30:00';
-              _startTimeController.text = rawStartTime.length >= 5 ? rawStartTime.substring(0, 5) : rawStartTime;
+              _startTimeController.text = rawStartTime.length >= 5
+                  ? rawStartTime.substring(0, 5)
+                  : rawStartTime;
 
               final rawEndTime = data['end_time']?.toString() ?? '08:15:00';
-              _endTimeController.text = rawEndTime.length >= 5 ? rawEndTime.substring(0, 5) : rawEndTime;
+              _endTimeController.text = rawEndTime.length >= 5
+                  ? rawEndTime.substring(0, 5)
+                  : rawEndTime;
 
               // Parsing jam_ke secara aman dan akurat dengan mendekode HTML terlebih dahulu
-              final rawJamKe = _cleanString(data['jam_ke']?.toString()).trim().toLowerCase();
-              
+              final rawJamKe = _cleanString(
+                data['jam_ke']?.toString(),
+              ).trim().toLowerCase();
+
               if (rawJamKe.contains('istirahat')) {
                 _selectedJamKe = 'ISTIRAHAT';
               } else if (rawJamKe.contains('ishoma')) {
                 _selectedJamKe = 'ISHOMA';
-              } else if (rawJamKe.contains('pramuka') || rawJamKe.contains('rapat')) {
+              } else if (rawJamKe.contains('pramuka') ||
+                  rawJamKe.contains('rapat')) {
                 _selectedJamKe = 'PRAMUKA / RAPAT GURU';
               } else if (rawJamKe.contains('upacara')) {
                 _selectedJamKe = 'Upacara Pengibaran Bendera';
@@ -107,7 +125,9 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                 final numberOnly = rawJamKe.replaceAll(RegExp(r'[^0-9]'), '');
                 if (numberOnly.isNotEmpty) {
                   final mappedOption = 'Jam Ke-$numberOnly';
-                  _selectedJamKe = _jamOptions.contains(mappedOption) ? mappedOption : 'Jam Ke-1';
+                  _selectedJamKe = _jamOptions.contains(mappedOption)
+                      ? mappedOption
+                      : 'Jam Ke-1';
                 } else {
                   _selectedJamKe = 'Jam Ke-1';
                 }
@@ -131,7 +151,10 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
     return timeRegex.hasMatch(input.trim());
   }
 
-  Future<void> _selectTime(BuildContext context, TextEditingController controller) async {
+  Future<void> _selectTime(
+    BuildContext context,
+    TextEditingController controller,
+  ) async {
     TimeOfDay initial = TimeOfDay.now();
     final parts = controller.text.split(':');
     if (parts.length == 2) {
@@ -167,7 +190,10 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
 
     if (_selectedClassId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pilih kelas terlebih dahulu! Data kelas kosong.'), backgroundColor: Colors.orange),
+        const SnackBar(
+          content: Text('Pilih kelas terlebih dahulu! Data kelas kosong.'),
+          backgroundColor: Colors.orange,
+        ),
       );
       return;
     }
@@ -188,7 +214,7 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
         'class_id': _selectedClassId,
         'subject_name': _subjectNameController.text.trim(),
         'subject_code': _subjectCodeController.text.trim(),
-        'jam_ke': finalJamKe, 
+        'jam_ke': finalJamKe,
         'day': _selectedDay,
         'start_time': _startTimeController.text.trim(),
         'end_time': _endTimeController.text.trim(),
@@ -207,21 +233,33 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
         if (success) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(widget.scheduleData != null ? 'Berhasil memperbarui jadwal KBM!' : 'Berhasil menambahkan jadwal KBM!'),
+              content: Text(
+                widget.scheduleData != null
+                    ? 'Berhasil memperbarui jadwal KBM!'
+                    : 'Berhasil menambahkan jadwal KBM!',
+              ),
               backgroundColor: Colors.green,
             ),
           );
           Navigator.pop(context, true);
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Gagal menyimpan ke database. Periksa duplikasi atau bentrok jam.'), backgroundColor: Colors.red),
+            const SnackBar(
+              content: Text(
+                'Gagal menyimpan ke database. Periksa duplikasi atau bentrok jam.',
+              ),
+              backgroundColor: Colors.red,
+            ),
           );
         }
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Terjadi kesalahan: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Terjadi kesalahan: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
@@ -241,13 +279,18 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
       borderSide: const BorderSide(color: Color(0xFF1E3A8A), width: 1.5),
     );
 
-    // Pengamanan ekstra agar value dropdown dipastikan selalu ada di dalam _jamOptions
-    String safeDropdownValue = _jamOptions.contains(_selectedJamKe) ? _selectedJamKe : _jamOptions[0];
+    final availableJamOptions = _jamOptions;
+    final safeDropdownValue = availableJamOptions.contains(_selectedJamKe)
+        ? _selectedJamKe
+        : availableJamOptions.first;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: Text(isEditMode ? 'Edit Jadwal KBM' : 'Tambah Jadwal KBM', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: Text(
+          isEditMode ? 'Edit Jadwal KBM' : 'Tambah Jadwal KBM',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
         backgroundColor: const Color(0xFF1E3A8A),
         foregroundColor: Colors.white,
         elevation: 0,
@@ -259,14 +302,23 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.warning_amber_rounded, size: 48, color: Colors.orange),
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 48,
+                        color: Colors.orange,
+                      ),
                       const SizedBox(height: 12),
                       const Text('Daftar kelas kosong atau gagal dimuat.'),
                       const SizedBox(height: 16),
                       ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1E3A8A)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E3A8A),
+                        ),
                         onPressed: _loadClasses,
-                        child: const Text('Muat Ulang Kelas', style: TextStyle(color: Colors.white)),
+                        child: const Text(
+                          'Muat Ulang Kelas',
+                          style: TextStyle(color: Colors.white),
+                        ),
                       ),
                     ],
                   ),
@@ -283,18 +335,27 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                           decoration: BoxDecoration(
                             color: const Color(0xFF1E3A8A).withValues(alpha: 0.05),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFF1E3A8A).withValues(alpha: 0.1)),
+                            border: Border.all(
+                              color: const Color(0xFF1E3A8A).withValues(alpha: 0.1),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.info_outline_rounded, color: Color(0xFF1E3A8A)),
+                              const Icon(
+                                Icons.info_outline_rounded,
+                                color: Color(0xFF1E3A8A),
+                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
                                   isEditMode
                                       ? 'Silakan ubah formulir di bawah untuk memperbarui jadwal KBM.'
                                       : 'Lengkapi formulir di bawah untuk menambahkan mata pelajaran baru.',
-                                  style: const TextStyle(fontSize: 12, color: Color(0xFF334155), fontWeight: FontWeight.w500),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF334155),
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
@@ -317,13 +378,24 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Informasi Kelas & Waktu', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                              const Text(
+                                'Informasi Kelas & Waktu',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
                               const SizedBox(height: 14),
                               DropdownButtonFormField<int>(
                                 initialValue: _selectedClassId,
                                 decoration: InputDecoration(
                                   labelText: 'Pilih Kelas',
-                                  prefixIcon: const Icon(Icons.class_rounded, color: Color(0xFF1E3A8A), size: 20),
+                                  prefixIcon: const Icon(
+                                    Icons.class_rounded,
+                                    color: Color(0xFF1E3A8A),
+                                    size: 20,
+                                  ),
                                   border: inputBorder,
                                   enabledBorder: inputBorder,
                                   focusedBorder: focusedBorder,
@@ -336,43 +408,68 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                     child: Text('${cls['name']}'),
                                   );
                                 }).toList(),
-                                onChanged: (val) => setState(() => _selectedClassId = val),
+                                onChanged: (val) =>
+                                    setState(() => _selectedClassId = val),
                               ),
                               const SizedBox(height: 16),
                               DropdownButtonFormField<String>(
                                 initialValue: _selectedDay,
                                 decoration: InputDecoration(
                                   labelText: 'Hari',
-                                  prefixIcon: const Icon(Icons.calendar_today_rounded, color: Color(0xFF1E3A8A), size: 20),
+                                  prefixIcon: const Icon(
+                                    Icons.calendar_today_rounded,
+                                    color: Color(0xFF1E3A8A),
+                                    size: 20,
+                                  ),
                                   border: inputBorder,
                                   enabledBorder: inputBorder,
                                   focusedBorder: focusedBorder,
                                   filled: true,
                                   fillColor: const Color(0xFFF8FAFC),
                                 ),
-                                items: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'].map((day) {
-                                  return DropdownMenuItem(value: day, child: Text(day));
-                                }).toList(),
-                                onChanged: (val) => setState(() => _selectedDay = val!),
+                                items: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat']
+                                    .map((day) {
+                                      return DropdownMenuItem(
+                                        value: day,
+                                        child: Text(day),
+                                      );
+                                    })
+                                    .toList(),
+                                onChanged: (val) =>
+                                    setState(() => _selectedDay = val!),
                               ),
                               const SizedBox(height: 24),
-                              const Text('Detail Mata Pelajaran', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                              const Text(
+                                'Detail Mata Pelajaran',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
                               const SizedBox(height: 14),
                               DropdownButtonFormField<String>(
                                 initialValue: safeDropdownValue,
                                 decoration: InputDecoration(
                                   labelText: 'Jam Ke / Sesi Khusus',
-                                  prefixIcon: const Icon(Icons.schedule_rounded, color: Color(0xFF1E3A8A), size: 20),
+                                  prefixIcon: const Icon(
+                                    Icons.schedule_rounded,
+                                    color: Color(0xFF1E3A8A),
+                                    size: 20,
+                                  ),
                                   border: inputBorder,
                                   enabledBorder: inputBorder,
                                   focusedBorder: focusedBorder,
                                   filled: true,
                                   fillColor: const Color(0xFFF8FAFC),
                                 ),
-                                items: _jamOptions.map((jam) {
+                                items: availableJamOptions.map((jam) {
                                   return DropdownMenuItem<String>(
                                     value: jam,
-                                    child: Text(jam, style: const TextStyle(fontSize: 13)),
+                                    child: Text(
+                                      jam,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
                                   );
                                 }).toList(),
                                 onChanged: (val) {
@@ -389,18 +486,23 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                         _subjectCodeController.text = '-';
                                         _startTimeController.text = '12:20';
                                         _endTimeController.text = '13:30';
-                                      } else if (val == 'Upacara Pengibaran Bendera') {
-                                        _subjectNameController.text = 'UPACARA PENGIBARAN BENDERA';
+                                      } else if (val ==
+                                          'Upacara Pengibaran Bendera') {
+                                        _subjectNameController.text =
+                                            'UPACARA PENGIBARAN BENDERA';
                                         _subjectCodeController.text = '-';
                                         _startTimeController.text = '06:30';
                                         _endTimeController.text = '07:30';
-                                      } else if (val == 'Kegiatan Rutin Pembiasaan Pagi') {
-                                        _subjectNameController.text = 'KEGIATAN RUTIN PEMBIASAAN PAGI';
+                                      } else if (val ==
+                                          'Kegiatan Rutin Pembiasaan Pagi') {
+                                        _subjectNameController.text =
+                                            'KEGIATAN RUTIN PEMBIASAAN PAGI';
                                         _subjectCodeController.text = '-';
                                         _startTimeController.text = '06:30';
                                         _endTimeController.text = '07:30';
                                       } else if (val == 'PRAMUKA / RAPAT GURU') {
-                                        _subjectNameController.text = 'PRAMUKA / RAPAT GURU';
+                                        _subjectNameController.text =
+                                            'PRAMUKA / RAPAT GURU';
                                         _subjectCodeController.text = '-';
                                         _startTimeController.text = '13:45';
                                         _endTimeController.text = '15:00';
@@ -414,21 +516,31 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                 controller: _subjectNameController,
                                 decoration: InputDecoration(
                                   labelText: 'Nama Mata Pelajaran',
-                                  prefixIcon: const Icon(Icons.book_rounded, color: Color(0xFF1E3A8A), size: 20),
+                                  prefixIcon: const Icon(
+                                    Icons.book_rounded,
+                                    color: Color(0xFF1E3A8A),
+                                    size: 20,
+                                  ),
                                   border: inputBorder,
                                   enabledBorder: inputBorder,
                                   focusedBorder: focusedBorder,
                                   filled: true,
                                   fillColor: const Color(0xFFF8FAFC),
                                 ),
-                                validator: (val) => val!.isEmpty ? 'Wajib diisi' : null,
+                                validator: (val) =>
+                                    val!.isEmpty ? 'Wajib diisi' : null,
                               ),
                               const SizedBox(height: 16),
                               TextFormField(
                                 controller: _subjectCodeController,
                                 decoration: InputDecoration(
-                                  labelText: 'Kode / Keterangan (Cth: X Musik - Teori)',
-                                  prefixIcon: const Icon(Icons.code_rounded, color: Color(0xFF1E3A8A), size: 20),
+                                  labelText:
+                                      'Kode / Keterangan (Cth: X Musik - Teori)',
+                                  prefixIcon: const Icon(
+                                    Icons.code_rounded,
+                                    color: Color(0xFF1E3A8A),
+                                    size: 20,
+                                  ),
                                   border: inputBorder,
                                   enabledBorder: inputBorder,
                                   focusedBorder: focusedBorder,
@@ -445,7 +557,11 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                       keyboardType: TextInputType.datetime,
                                       decoration: InputDecoration(
                                         labelText: 'Mulai',
-                                        prefixIcon: const Icon(Icons.access_time_filled_rounded, color: Color(0xFF1E3A8A), size: 18),
+                                        prefixIcon: const Icon(
+                                          Icons.access_time_filled_rounded,
+                                          color: Color(0xFF1E3A8A),
+                                          size: 18,
+                                        ),
                                         border: inputBorder,
                                         enabledBorder: inputBorder,
                                         focusedBorder: focusedBorder,
@@ -453,12 +569,19 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                         fillColor: const Color(0xFFF8FAFC),
                                         suffixIcon: IconButton(
                                           icon: const Icon(Icons.timer, size: 18),
-                                          onPressed: () => _selectTime(context, _startTimeController),
+                                          onPressed: () => _selectTime(
+                                            context,
+                                            _startTimeController,
+                                          ),
                                         ),
                                       ),
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) return 'Wajib diisi';
-                                        if (!_isValidTimeFormat(value)) return 'Format HH:MM';
+                                        if (value == null || value.isEmpty) {
+                                          return 'Wajib diisi';
+                                        }
+                                        if (!_isValidTimeFormat(value)) {
+                                          return 'Format HH:MM';
+                                        }
                                         return null;
                                       },
                                     ),
@@ -470,7 +593,11 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                       keyboardType: TextInputType.datetime,
                                       decoration: InputDecoration(
                                         labelText: 'Selesai',
-                                        prefixIcon: const Icon(Icons.access_time_filled_rounded, color: Color(0xFF1E3A8A), size: 18),
+                                        prefixIcon: const Icon(
+                                          Icons.access_time_filled_rounded,
+                                          color: Color(0xFF1E3A8A),
+                                          size: 18,
+                                        ),
                                         border: inputBorder,
                                         enabledBorder: inputBorder,
                                         focusedBorder: focusedBorder,
@@ -478,12 +605,19 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                         fillColor: const Color(0xFFF8FAFC),
                                         suffixIcon: IconButton(
                                           icon: const Icon(Icons.timer, size: 18),
-                                          onPressed: () => _selectTime(context, _endTimeController),
+                                          onPressed: () => _selectTime(
+                                            context,
+                                            _endTimeController,
+                                          ),
                                         ),
                                       ),
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) return 'Wajib diisi';
-                                        if (!_isValidTimeFormat(value)) return 'Format HH:MM';
+                                        if (value == null || value.isEmpty) {
+                                          return 'Wajib diisi';
+                                        }
+                                        if (!_isValidTimeFormat(value)) {
+                                          return 'Format HH:MM';
+                                        }
                                         return null;
                                       },
                                     ),
@@ -500,7 +634,9 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF1E3A8A),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                               elevation: 2,
                             ),
                             onPressed: _isSubmitting ? null : _submitSchedule,
@@ -514,7 +650,9 @@ class _ManageKbmScreenState extends State<ManageKbmScreen> {
                                     ),
                                   )
                                 : Text(
-                                    isEditMode ? 'Simpan Perubahan Jadwal' : 'Simpan Jadwal ke Database',
+                                    isEditMode
+                                        ? 'Simpan Perubahan Jadwal'
+                                        : 'Simpan Jadwal ke Database',
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 15,

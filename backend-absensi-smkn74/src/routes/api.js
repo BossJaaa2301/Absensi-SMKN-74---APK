@@ -39,9 +39,16 @@ router.post('/attendance/check-in', async (req, res) => {
       return res.status(400).json({ success: false, message: 'User ID wajib disertakan!' });
     }
 
+    const [userRows] = await db.query(
+      'SELECT id, nis_nip FROM users WHERE id = ? OR nis_nip = ?', 
+      [user_id, user_id]
+    );
+
+    const targetUserId = userRows.length > 0 ? userRows[0].id : user_id;
+
     const [existingCheck] = await db.query(
       'SELECT id, status FROM attendances WHERE user_id = ? AND date = CURRENT_DATE()',
-      [user_id]
+      [targetUserId]
     );
 
     if (existingCheck.length > 0) {
@@ -59,17 +66,17 @@ router.post('/attendance/check-in', async (req, res) => {
     let notes = 'Check-in via QR Scanner';
 
     if (currentHour > 7 || (currentHour === 7 && currentMinute > 0)) {
-      attendanceStatus = 'alpha';
-      notes = `Terlambat pukul ${wibTimeString} WIB - Otomatis Alpha`;
+      attendanceStatus = 'alfa';
+      notes = `Terlambat pukul ${wibTimeString} WIB - Otomatis Alfa`;
     }
 
     const query = `
-      INSERT INTO attendances (user_id, class_id, status, date, time, latitude, longitude, distance_meters, device_id, notes, created_at)
+      INSERT INTO attendances (user_id, class_id, status, date, check_in_time, latitude, longitude, distance_meters, device_id, notes, created_at)
       VALUES (?, ?, ?, CURRENT_DATE(), CURRENT_TIME(), ?, ?, ?, ?, ?, NOW())
     `;
 
     await db.query(query, [
-      user_id,
+      targetUserId,
       class_id || null,
       attendanceStatus,
       latitude || null,
@@ -79,11 +86,11 @@ router.post('/attendance/check-in', async (req, res) => {
       notes
     ]);
 
-    if (attendanceStatus === 'alpha') {
+    if (attendanceStatus === 'alfa') {
       return res.status(200).json({
         success: true, 
         is_alpha: true,  
-        message: `Absen Tercatat Alpha! Scan pukul ${wibTimeString} WIB melewati batas jam 07:00 WIB.`,
+        message: `Absen Tercatat Alfa! Scan pukul ${wibTimeString} WIB melewati batas jam 07:00 WIB.`,
       });
     }
 
@@ -98,14 +105,17 @@ router.post('/attendance/check-in', async (req, res) => {
   }
 });
 
-// Endpoint Riwayat Absensi Siswa
 router.get('/attendance/history/:userId', async (req, res) => {
   try {
     const userId = sanitizeInput(req.params.userId);
-    const [rows] = await db.query(
-      'SELECT * FROM attendances WHERE user_id = ? ORDER BY date DESC, time DESC',
-      [userId]
-    );
+    const query = `
+      SELECT a.* FROM attendances a
+      LEFT JOIN users u ON a.user_id = u.id
+      LEFT JOIN students s ON s.id = a.user_id OR s.nis = u.nis_nip
+      WHERE a.user_id = ? OR u.nis_nip = ? OR s.id = ?
+      ORDER BY a.date DESC, a.check_in_time DESC
+    `;
+    const [rows] = await db.query(query, [userId, userId, userId]);
     return res.status(200).json({ success: true, data: rows });
   } catch (error) {
     console.error('❌ Error Get History:', error);
@@ -113,28 +123,38 @@ router.get('/attendance/history/:userId', async (req, res) => {
   }
 });
 
-// Endpoint Ringkasan Kehadiran Bulanan Siswa
 router.get('/attendance/summary/:userId', async (req, res) => {
   try {
     const userId = sanitizeInput(req.params.userId);
+    
+    const [userCheck] = await db.query(
+      `SELECT u.id AS user_id FROM users u 
+       LEFT JOIN students s ON s.nis = u.nis_nip 
+       WHERE u.id = ? OR u.nis_nip = ? OR s.id = ?`, 
+      [userId, userId, userId]
+    );
+
+    const actualUserId = userCheck.length > 0 ? userCheck[0].user_id : userId;
+
     const [rows] = await db.query(`
       SELECT 
-        SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END) AS hadir,
-        SUM(CASE WHEN status = 'izin' THEN 1 ELSE 0 END) AS izin,
-        SUM(CASE WHEN status = 'sakit' THEN 1 ELSE 0 END) AS sakit,
-        SUM(CASE WHEN status = 'alpha' THEN 1 ELSE 0 END) AS alpha
+        SUM(CASE WHEN LOWER(status) = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+        SUM(CASE WHEN LOWER(status) = 'izin' THEN 1 ELSE 0 END) AS izin,
+        SUM(CASE WHEN LOWER(status) = 'sakit' THEN 1 ELSE 0 END) AS sakit,
+        SUM(CASE WHEN LOWER(status) IN ('alpha', 'alfa') OR LOWER(status) LIKE '%alpha%' OR LOWER(status) LIKE '%alfa%' THEN 1 ELSE 0 END) AS alpha,
+        SUM(CASE WHEN LOWER(status) IN ('alpha', 'alfa') OR LOWER(status) LIKE '%alpha%' OR LOWER(status) LIKE '%alfa%' THEN 1 ELSE 0 END) AS alfa
       FROM attendances 
-      WHERE user_id = ? AND MONTH(date) = MONTH(CURRENT_DATE()) AND YEAR(date) = YEAR(CURRENT_DATE())
-    `, [userId]);
+      WHERE (user_id = ? OR user_id = ?) 
+      AND MONTH(date) = MONTH(CURRENT_DATE()) AND YEAR(date) = YEAR(CURRENT_DATE())
+    `, [userId, actualUserId]);
 
-    return res.status(200).json({ success: true, data: rows[0] || { hadir: 0, izin: 0, sakit: 0, alpha: 0 } });
+    return res.status(200).json({ success: true, data: rows[0] || { hadir: 0, izin: 0, sakit: 0, alpha: 0, alfa: 0 } });
   } catch (error) {
     console.error('❌ Error Summary:', error);
     return res.status(500).json({ success: false, message: 'Gagal memuat ringkasan.' });
   }
 });
 
-// Endpoint Riwayat Perizinan Siswa (Izin / Sakit)
 router.get('/leave-permit/student/:userId', async (req, res) => {
   try {
     const userId = sanitizeInput(req.params.userId);
@@ -170,9 +190,6 @@ router.get('/leave-permit/student/:userId', async (req, res) => {
   }
 });
 
-// ============================================================
-// ENDPOINT: SISWA MENGIRIM PENGAJUAN IZIN / SAKIT (DENGAN VALIDASI FOTO)
-// ============================================================
 router.post('/leave-permit/submit', async (req, res) => {
   try {
     const user_id = sanitizeInput(String(req.body?.user_id || ''));
@@ -209,7 +226,7 @@ router.post('/leave-permit/submit', async (req, res) => {
 });
 
 // ============================================================
-// 2. ROUTE KELAS (PUBLIK UNTUK DROPDOWN & CARD KELAS)
+// 2. ROUTE KELAS
 // ============================================================
 router.get('/classes', async (req, res) => {
   try {
@@ -227,9 +244,22 @@ router.get('/classes', async (req, res) => {
   }
 });
 
-// ============================================================
-// 2.1. ROUTE SISWA
-// ============================================================
+router.get('/teacher/classes', async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT id, name FROM classes ORDER BY name ASC');
+    return res.status(200).json({
+      success: true,
+      data: rows,
+    });
+  } catch (error) {
+    console.error('❌ Error Get Teacher Classes:', error);
+    return res.status(500).json({ 
+      success: false, 
+      message: 'Gagal memuat daftar kelas untuk guru.' 
+    });
+  }
+});
+
 router.get('/students', async (req, res) => {
   try {
     const classId = sanitizeInput(req.query.class_id || '');
@@ -262,9 +292,6 @@ router.delete('/students/:id', verifyAdmin, async (req, res) => {
   }
 });
 
-// ============================================================
-// 3. ROUTE ADMIN & KBM
-// ============================================================
 router.get('/admin/dashboard-stats', verifyAdmin, getAdminDashboardStats);
 
 router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => {
@@ -280,74 +307,120 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
       });
     }
 
+    let monthStr = '';
+    if (dateQuery.includes('-')) {
+      const parts = dateQuery.split('-');
+      if (parts[0].length === 4) {
+        monthStr = `${parts[0]}-${parts[1]}`;
+      } else if (parts.length === 3) {
+        monthStr = `${parts[2]}-${parts[1]}`;
+      }
+    }
+    if (!monthStr) {
+      monthStr = new Date().toISOString().slice(0, 7);
+    }
+
+    let queryDate = dateQuery;
+    if (dateQuery.includes('-') && dateQuery.indexOf('-') === 2) {
+      const parts = dateQuery.split('-');
+      if (parts.length === 3) {
+        queryDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
+      }
+    }
+
+    if (periodType === 'daily') {
+      const query = `
+        SELECT 
+            s.id AS user_id,
+            s.name AS student_name,
+            COALESCE(s.nis, '-') AS nisn,
+            COALESCE(c.name, '-') AS class_name,
+            COALESCE(a.status, 'belum absen') AS status,
+            COALESCE(a.check_in_time, '-') AS jam_masuk,
+            COALESCE(a.check_in_time, '-') AS check_in_time,
+            COALESCE(a.check_out_time, '-') AS jam_keluar,
+            COALESCE(a.check_out_time, '-') AS check_out_time,
+            COALESCE(a.notes, lp.reason, 'Tanpa Keterangan') AS keterangan,
+            COALESCE(a.notes, lp.reason, '-') AS notes
+        FROM students s
+        LEFT JOIN classes c ON s.class_id = c.id
+        LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
+        LEFT JOIN attendances a ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
+        LEFT JOIN leave_permits lp ON (lp.user_id = s.id OR lp.user_id = u.id) AND DATE(lp.date) = ? AND LOWER(lp.status) = 'approved'
+        WHERE s.class_id = ?
+        ORDER BY s.name ASC;
+      `;
+      const [rows] = await db.query(query, [queryDate, queryDate, classId]);
+
+      return res.status(200).json({
+        success: true,
+        class_id: parseInt(classId, 10),
+        period_type: periodType,
+        target_date: queryDate,
+        count: rows.length,
+        data: rows,
+      });
+    }
+
     let dateConditionAttendances = "";
     let dateConditionLeaves = "";
-    let queryParams = [];
 
     if (periodType === 'weekly') {
-      dateConditionAttendances = "AND YEARWEEK(a.date, 1) = YEARWEEK(?, 1)";
-      dateConditionLeaves = "AND YEARWEEK(lp.date, 1) = YEARWEEK(?, 1)";
-      queryParams.push(dateQuery, dateQuery);
+      dateConditionAttendances = `AND YEARWEEK(a.date, 1) = YEARWEEK('${queryDate}', 1)`;
+      dateConditionLeaves = `AND YEARWEEK(lp.date, 1) = YEARWEEK('${queryDate}', 1)`;
     } else {
-      const monthStr = dateQuery.slice(0, 7); 
-      dateConditionAttendances = "AND DATE_FORMAT(a.date, '%Y-%m') = ?";
-      dateConditionLeaves = "AND DATE_FORMAT(lp.date, '%Y-%m') = ?";
-      queryParams.push(monthStr, monthStr);
+      dateConditionAttendances = `AND YEAR(a.date) = '${monthStr.slice(0, 4)}' AND MONTH(a.date) = '${monthStr.slice(5, 7)}'`;
+      dateConditionLeaves = `AND YEAR(lp.date) = '${monthStr.slice(0, 4)}' AND MONTH(lp.date) = '${monthStr.slice(5, 7)}'`;
     }
 
     const query = `
       SELECT 
-        u.id AS user_id,
-        u.name AS student_name,
-        u.nis AS nisn,
+        s.id AS user_id,
+        s.name AS student_name,
+        COALESCE(s.nis, '-') AS nisn,
         COALESCE(c.name, '-') AS class_name,
+        u_map.id AS mapped_user_id,
         (
-          SELECT COUNT(*) FROM attendances a 
-          LEFT JOIN users us ON a.user_id = us.id
-          WHERE (a.user_id = u.id OR us.nis_nip = u.nis) 
-          AND a.status = 'hadir' ${dateConditionAttendances}
+          SELECT COUNT(DISTINCT a.id) FROM attendances a 
+          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
+          AND LOWER(a.status) = 'hadir' ${dateConditionAttendances}
         ) AS total_hadir,
         (
-          SELECT COUNT(*) FROM attendances a 
-          LEFT JOIN users us ON a.user_id = us.id
-          WHERE (a.user_id = u.id OR us.nis_nip = u.nis) 
-          AND a.status = 'alpha' ${dateConditionAttendances}
+          SELECT COUNT(DISTINCT a.id) FROM attendances a 
+          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
+          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
         ) AS total_alpha,
         (
-          SELECT COUNT(*) FROM leave_permits lp 
-          LEFT JOIN users us ON lp.user_id = us.id
-          WHERE (lp.user_id = u.id OR us.nis_nip = u.nis) 
-          AND lp.type = 'izin' AND lp.status = 'approved' 
+          SELECT COUNT(DISTINCT a.id) FROM attendances a 
+          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
+          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
+        ) AS total_alfa,
+        (
+          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
+          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
+          AND LOWER(lp.type) = 'izin' AND LOWER(lp.status) = 'approved' 
           ${dateConditionLeaves}
         ) AS total_izin,
         (
-          SELECT COUNT(*) FROM leave_permits lp 
-          LEFT JOIN users us ON lp.user_id = us.id
-          WHERE (lp.user_id = u.id OR us.nis_nip = u.nis) 
-          AND lp.type = 'sakit' AND lp.status = 'approved' 
+          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
+          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
+          AND LOWER(lp.type) = 'sakit' AND LOWER(lp.status) = 'approved' 
           ${dateConditionLeaves}
         ) AS total_sakit
-      FROM students u
-      LEFT JOIN classes c ON u.class_id = c.id
-      WHERE u.class_id = ?
-      ORDER BY u.name ASC
+      FROM students s
+      LEFT JOIN classes c ON s.class_id = c.id
+      LEFT JOIN users u_map ON TRIM(u_map.nis_nip) = TRIM(s.nis)
+      WHERE s.class_id = ?
+      ORDER BY s.name ASC;
     `;
 
-    const finalParams = [
-      queryParams[0],
-      queryParams[0],
-      queryParams[0],
-      queryParams[0],
-      classId
-    ];
-
-    const [rows] = await db.query(query, finalParams);
+    const [rows] = await db.query(query, [classId]);
 
     return res.status(200).json({
       success: true,
       class_id: classId,
       period_type: periodType,
-      target_date: dateQuery,
+      target_date: queryDate,
       data: rows,
     });
   } catch (error) {
@@ -554,6 +627,72 @@ router.post('/kbm', verifyAdmin, async (req, res) => {
 });
 
 // ============================================================
+// ENDPOINT BARU: JADWAL ABSEN MAPEL GURU (MENGATASI ERROR 404)
+// ============================================================
+router.post('/jadwal-absen-mapel', verifyAdmin, async (req, res) => {
+  try {
+    const kelas_id = sanitizeInput(String(req.body.kelas_id || ''));
+    const hari = sanitizeInput(String(req.body.hari || ''));
+    const guru_id = sanitizeInput(String(req.body.guru_id || ''));
+    const jam_ke = sanitizeInput(String(req.body.jam_ke || ''));
+    const nama_mapel = sanitizeInput(String(req.body.nama_mapel || ''));
+    const jam_mulai = sanitizeInput(String(req.body.jam_mulai || ''));
+    const jam_selesai = sanitizeInput(String(req.body.jam_selesai || ''));
+
+    if (!kelas_id || !hari || !guru_id || !jam_ke || !nama_mapel || !jam_mulai || !jam_selesai) {
+      return res.status(400).json({
+        success: false,
+        message: 'Semua kolom formulir jadwal absen mapel guru wajib diisi!',
+      });
+    }
+
+    const allowedDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+    if (!allowedDays.includes(hari)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Hari hanya diperbolehkan Senin sampai Jumat.',
+      });
+    }
+
+    const jamKeNum = parseInt(jam_ke, 10);
+    if (isNaN(jamKeNum) || jamKeNum < 1 || jamKeNum > 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'Jam ke harus berada di antara Jam Ke-1 sampai Jam Ke-8.',
+      });
+    }
+
+    // Sesuaikan nama tabel database Anda jika berbeda (misal: teacher_schedules atau kbm)
+    const query = `
+      INSERT INTO kbm (class_id, teacher_id, subject_name, jam_ke, day, start_time, end_time, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+    `;
+
+    await db.query(query, [
+      kelas_id,
+      guru_id,
+      nama_mapel,
+      `Jam Ke-${jamKeNum}`,
+      hari,
+      jam_mulai,
+      jam_selesai
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Jadwal Absen Mapel Guru berhasil disimpan ke database!',
+    });
+  } catch (error) {
+    console.error('❌ Error Simpan Jadwal Absen Mapel Guru:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal menyimpan jadwal absen mapel guru ke database.',
+      error: error.message,
+    });
+  }
+});
+
+// ============================================================
 // 4. ROUTE KBM SISWA
 // ============================================================
 router.get('/kbm/:class_id', async (req, res) => {
@@ -593,8 +732,238 @@ router.get('/kbm/:class_id', async (req, res) => {
 });
 
 // ============================================================
-// 5. ROUTE GURU PIKET (TERHUBUNG KE AUTH CONTROLLER)
+// 5. ROUTE GURU PIKET & DASHBOARD GURU
 // ============================================================
 router.get('/picket/daily-monitoring', getPicketDailyMonitoring);
+
+router.get('/teacher/attendance-recap-by-class', async (req, res) => {
+  try {
+    const classId = sanitizeInput(req.query.class_id || '');
+    const periodType = sanitizeInput(req.query.type || 'daily'); 
+    const dateQuery = sanitizeInput(req.query.date || new Date().toISOString().slice(0, 10)); 
+
+    if (!classId) {
+      return res.status(400).json({ success: false, message: 'Parameter class_id wajib diisi.' });
+    }
+
+    let monthStr = '';
+    if (dateQuery.includes('-')) {
+      const parts = dateQuery.split('-');
+      if (parts[0].length === 4) {
+        monthStr = `${parts[0]}-${parts[1]}`;
+      } else if (parts.length === 3) {
+        monthStr = `${parts[2]}-${parts[1]}`;
+      }
+    }
+    if (!monthStr) {
+      monthStr = new Date().toISOString().slice(0, 7);
+    }
+
+    let queryDate = dateQuery;
+    if (dateQuery.includes('-') && dateQuery.indexOf('-') === 2) {
+      const parts = dateQuery.split('-');
+      if (parts.length === 3) {
+        queryDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
+      }
+    }
+
+    if (periodType === 'daily') {
+      const query = `
+        SELECT 
+            s.id AS student_id,
+            s.name AS student_name,
+            COALESCE(s.nis, '-') AS nisn,
+            COALESCE(
+              a.status, 
+              CASE 
+                WHEN LOWER(lp.type) = 'izin' THEN 'izin'
+                WHEN LOWER(lp.type) = 'sakit' THEN 'sakit'
+                ELSE 'belum absen'
+              END
+            ) AS status,
+            COALESCE(a.check_in_time, '-') AS jam_masuk,
+            COALESCE(a.check_in_time, '-') AS check_in_time,
+            COALESCE(a.check_out_time, '-') AS jam_keluar,
+            COALESCE(a.check_out_time, '-') AS check_out_time,
+            COALESCE(a.notes, lp.reason, 'Tanpa Keterangan') AS keterangan,
+            COALESCE(a.notes, lp.reason, '-') AS notes,
+            CASE WHEN LOWER(COALESCE(a.status, '')) = 'hadir' THEN 1 ELSE 0 END AS total_hadir,
+            CASE WHEN LOWER(COALESCE(a.status, '')) IN ('alpha', 'alfa') THEN 1 ELSE 0 END AS total_alpha,
+            CASE WHEN LOWER(COALESCE(a.status, '')) IN ('alpha', 'alfa') THEN 1 ELSE 0 END AS total_alfa,
+            CASE WHEN LOWER(COALESCE(lp.type, '')) = 'izin' AND LOWER(lp.status) = 'approved' THEN 1 ELSE 0 END AS total_izin,
+            CASE WHEN LOWER(COALESCE(lp.type, '')) = 'sakit' AND LOWER(lp.status) = 'approved' THEN 1 ELSE 0 END AS total_sakit
+        FROM students s
+        LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
+        LEFT JOIN attendances a ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
+        LEFT JOIN leave_permits lp ON (lp.user_id = s.id OR lp.user_id = u.id) AND DATE(lp.date) = ? AND LOWER(lp.status) = 'approved'
+        WHERE s.class_id = ?
+        ORDER BY s.name ASC;
+      `;
+      const [rows] = await db.query(query, [queryDate, queryDate, classId]);
+
+      return res.status(200).json({
+        success: true,
+        class_id: parseInt(classId, 10),
+        period_type: periodType,
+        target_date: queryDate,
+        count: rows.length,
+        data: rows
+      });
+    }
+
+    let dateConditionAttendances = "";
+    let dateConditionLeaves = "";
+
+    if (periodType === 'weekly') {
+      dateConditionAttendances = `AND YEARWEEK(a.date, 1) = YEARWEEK('${queryDate}', 1)`;
+      dateConditionLeaves = `AND YEARWEEK(lp.date, 1) = YEARWEEK('${queryDate}', 1)`;
+    } else {
+      dateConditionAttendances = `AND YEAR(a.date) = '${monthStr.slice(0, 4)}' AND MONTH(a.date) = '${monthStr.slice(5, 7)}'`;
+      dateConditionLeaves = `AND YEAR(lp.date) = '${monthStr.slice(0, 4)}' AND MONTH(lp.date) = '${monthStr.slice(5, 7)}'`;
+    }
+
+    const query = `
+      SELECT 
+        s.id AS user_id,
+        s.name AS student_name,
+        COALESCE(s.nis, '-') AS nisn,
+        u_map.id AS mapped_user_id,
+        (
+          SELECT COUNT(DISTINCT a.id) FROM attendances a 
+          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
+          AND LOWER(a.status) = 'hadir' ${dateConditionAttendances}
+        ) AS total_hadir,
+        (
+          SELECT COUNT(DISTINCT a.id) FROM attendances a 
+          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
+          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
+        ) AS total_alpha,
+        (
+          SELECT COUNT(DISTINCT a.id) FROM attendances a 
+          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
+          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
+        ) AS total_alfa,
+        (
+          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
+          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
+          AND LOWER(lp.type) = 'izin' AND LOWER(lp.status) = 'approved' 
+          ${dateConditionLeaves}
+        ) AS total_izin,
+        (
+          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
+          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
+          AND LOWER(lp.type) = 'sakit' AND LOWER(lp.status) = 'approved' 
+          ${dateConditionLeaves}
+        ) AS total_sakit
+      FROM students s
+      LEFT JOIN users u_map ON TRIM(u_map.nis_nip) = TRIM(s.nis)
+      WHERE s.class_id = ?
+      ORDER BY s.name ASC;
+    `;
+
+    const [rows] = await db.query(query, [classId]);
+
+    return res.status(200).json({
+      success: true,
+      class_id: parseInt(classId, 10),
+      period_type: periodType,
+      target_date: queryDate,
+      count: rows.length,
+      data: rows,
+    });
+  } catch (error) {
+    console.error('❌ Error Teacher Recap By Class:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal memuat rekapitulasi kehadiran kelas untuk guru.',
+      error: error.message,
+    });
+  }
+});
+
+router.get('/teacher/dashboard-stats', async (req, res) => {
+  try {
+    const now = new Date();
+    const options = { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' };
+    const formatter = new Intl.DateTimeFormat('en-GB', options);
+    const parts = formatter.formatToParts(now);
+    const today = `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
+
+    const [totalStudents] = await db.query('SELECT COUNT(*) AS total FROM students');
+    
+    const [attendanceStats] = await db.query(`
+      SELECT 
+        SUM(CASE WHEN LOWER(status) = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+        SUM(CASE WHEN LOWER(status) IN ('alpha', 'alfa') OR LOWER(status) LIKE '%alpha%' OR LOWER(status) LIKE '%alfa%' THEN 1 ELSE 0 END) AS alfa,
+        SUM(CASE WHEN check_out_time IS NOT NULL THEN 1 ELSE 0 END) AS pulang
+      FROM attendances
+      WHERE date = ?
+    `, [today]);
+
+    const [leaveStats] = await db.query(`
+      SELECT 
+        SUM(CASE WHEN LOWER(type) = 'izin' THEN 1 ELSE 0 END) AS izin,
+        SUM(CASE WHEN LOWER(type) = 'sakit' THEN 1 ELSE 0 END) AS sakit
+      FROM leave_permits
+      WHERE date = ? AND LOWER(status) = 'approved'
+    `, [today]);
+
+    const total = totalStudents[0]?.total || 0;
+    const hadir = attendanceStats[0]?.hadir || 0;
+    const alfa = attendanceStats[0]?.alfa || 0;
+    const izin = leaveStats[0]?.izin || 0;
+    const sakit = leaveStats[0]?.sakit || 0;
+    const belumAbsen = Math.max(0, total - (hadir + alfa + izin + sakit));
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        total_students: total,
+        hadir: hadir,
+        izin: izin,
+        sakit: sakit,
+        alpha: alfa + belumAbsen,
+        pulang: attendanceStats[0]?.pulang || 0,
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error Teacher Dashboard Stats:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/teacher/today-attendance', async (req, res) => {
+  try {
+    const now = new Date();
+    const options = { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' };
+    const formatter = new Intl.DateTimeFormat('en-GB', options);
+    const parts = formatter.formatToParts(now);
+    const today = `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
+
+    const query = `
+      SELECT u.id, u.nis_nip AS nisn, u.name AS student_name,
+      COALESCE(c.name, 'X Seni Karawitan') AS class_name,
+      COALESCE(a.status, 'BELUM ABSEN') AS status,
+      COALESCE(a.check_in_time, '-') AS check_in_time,
+      COALESCE(a.check_out_time, '-') AS check_out_time,
+      a.notes
+      FROM users u
+      LEFT JOIN attendances a ON u.id = a.user_id AND a.date = ?
+      LEFT JOIN classes c ON u.class_id = c.id
+      WHERE u.role = 'student' OR u.role IS NULL
+      ORDER BY c.name ASC, u.name ASC
+    `;
+    const [rows] = await db.query(query, [today]);
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error('❌ Error Teacher Attendance List:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ─── Manajemen Guru untuk Admin ──────────────────────────────
+const { addTeacher, getAllTeachers } = require('../controllers/teacher.controller');
+router.post('/admin/teachers', addTeacher);
+router.get('/admin/teachers', getAllTeachers);
 
 module.exports = router;

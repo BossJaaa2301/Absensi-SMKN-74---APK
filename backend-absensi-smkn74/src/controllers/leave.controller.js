@@ -8,9 +8,21 @@ exports.submitLeavePermit = async (req, res) => {
   try {
     const { user_id, type, date, reason } = req.body;
 
-    // Diperbarui: Hanya memvalidasi field utama agar tidak gagal jika ada data opsional
     if (!user_id || !type || !date) {
       return res.status(400).json({ success: false, message: 'User ID, tipe, dan tanggal wajib diisi!' });
+    }
+
+    // VALIDASI: Cek apakah siswa sudah berstatus alpha pada tanggal tersebut
+    const [attendanceRows] = await db.query(
+      `SELECT status FROM attendances WHERE user_id = ? AND DATE(date) = ?`,
+      [user_id, date]
+    );
+
+    if (attendanceRows.length > 0 && attendanceRows[0].status.toLowerCase() === 'alpha') {
+      return res.status(400).json({
+        success: false,
+        message: 'Kamu Alpha, pengajuan izin/sakit ditolak.'
+      });
     }
 
     let attachmentUrl = null;
@@ -36,7 +48,6 @@ exports.submitLeavePermit = async (req, res) => {
       VALUES (?, ?, ?, ?, ?, 'pending')
     `;
 
-    // Menggunakan reason atau string kosong jika tidak disertakan
     await db.query(query, [user_id, type, date, reason || '', attachmentUrl]);
 
     return res.status(200).json({
@@ -118,6 +129,29 @@ exports.updateLeavePermitStatus = async (req, res) => {
 
     if (!['approved', 'rejected'].includes(status)) {
       return res.status(400).json({ success: false, message: 'Status tidak valid.' });
+    }
+
+    // Ambil data permit terlebih dahulu untuk mendapatkan user_id dan tanggal pengajuan
+    const [permits] = await db.query('SELECT user_id, date FROM leave_permits WHERE id = ?', [permit_id]);
+    if (permits.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data pengajuan izin tidak ditemukan.' });
+    }
+
+    const permit = permits[0];
+
+    // VALIDASI: Jika admin ingin menyetujui, pastikan siswa tidak berstatus alpha pada tanggal tersebut
+    if (status === 'approved') {
+      const [attendanceRows] = await db.query(
+        `SELECT status FROM attendances WHERE user_id = ? AND DATE(date) = ?`,
+        [permit.user_id, permit.date]
+      );
+
+      if (attendanceRows.length > 0 && attendanceRows[0].status.toLowerCase() === 'alpha') {
+        return res.status(400).json({
+          success: false,
+          message: 'Kamu Alpha, pengajuan izin/sakit ditolak.'
+        });
+      }
     }
 
     await db.query(

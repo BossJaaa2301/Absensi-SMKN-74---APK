@@ -3,9 +3,12 @@ import '../../../core/network/api_service.dart';
 import '../../auth/login_screen.dart';
 import 'admin_attendance_recap_screen.dart';
 import 'manage_schedule_list_screen.dart'; // <-- Halaman CRUD List Jadwal KBM Admin
+import 'manage_teacher_attendance_schedules_screen.dart';
 import 'admin_leave_approval_screen.dart';
 import 'admin_add_student_screen.dart'; // <-- Halaman Tambah Siswa & QR Code
 import 'manage_classes_screen.dart'; // <-- Mengganti student_list_screen menjadi halaman Kelola Card Box Kelas
+import 'admin_student_qr_screen.dart'; // <-- Halaman Cetak & Kelola Seluruh QR Siswa per Kelas
+import 'admin_add_teacher_screen.dart'; // <-- Halaman Tambah Guru
 
 class AdminDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -54,7 +57,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
       builder: (BuildContext context) {
         return AlertDialog(
           title: const Text('Konfirmasi Logout'),
-          content: const Text('Apakah Anda yakin ingin keluar dari Akun Admin?'),
+          content: const Text(
+            'Apakah Anda yakin ingin keluar dari Akun Admin?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -70,7 +75,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   (route) => false,
                 );
               },
-              child: const Text('Keluar', style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'Keluar',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );
@@ -91,7 +99,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
-      
+
       // ADMIN DRAWER DENGAN INTEGRASI MENU LENGKAP & LOGO SEKOLAH
       drawer: Drawer(
         child: ListView(
@@ -100,16 +108,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
             UserAccountsDrawerHeader(
               accountName: Text(
                 widget.userData['name']?.toString() ?? 'Administrator Utama',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
               ),
-              accountEmail: Text(widget.userData['nis_nip']?.toString() ?? 'admin@smkn74.sch.id'),
+              accountEmail: Text(
+                widget.userData['nis_nip']?.toString() ?? 'admin@smkn74.sch.id',
+              ),
               currentAccountPicture: const CircleAvatar(
                 backgroundColor: Colors.white,
                 backgroundImage: AssetImage('assets/logo.jpeg'),
               ),
-              decoration: const BoxDecoration(
-                color: Color(0xFF0F172A),
-              ),
+              decoration: const BoxDecoration(color: Color(0xFF0F172A)),
             ),
             ListTile(
               leading: const Icon(Icons.dashboard, color: Color(0xFF0F172A)),
@@ -117,62 +128,141 @@ class _AdminDashboardState extends State<AdminDashboard> {
               onTap: () => Navigator.pop(context),
             ),
             ListTile(
-              leading: const Icon(Icons.person_add_rounded, color: Colors.green),
+              leading: const Icon(
+                Icons.person_add_rounded,
+                color: Colors.green,
+              ),
               title: const Text('Tambah Siswa & QR Code'),
               subtitle: const Text('Daftarkan siswa baru & buat QR Code'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const AdminAddStudentScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const AdminAddStudentScreen(),
+                  ),
                 );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.groups_rounded, color: Color(0xFF1E3A8A)),
+              leading: const Icon(
+                Icons.person_add_alt_1_rounded,
+                color: Color(0xFF1E3A8A),
+              ),
+              title: const Text('Tambah Guru'),
+              subtitle: const Text('Daftarkan guru baru & password akun'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AdminAddTeacherScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.groups_rounded,
+                color: Color(0xFF1E3A8A),
+              ),
               title: const Text('Kelola Data Siswa'),
               subtitle: const Text('Lihat data siswa berdasarkan kelas'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const ManageClassesScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const ManageClassesScreen(),
+                  ),
                 );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.assessment_rounded, color: Color(0xFF1E3A8A)),
+              leading: const Icon(
+                Icons.qr_code_2_rounded,
+                color: Color(0xFF0D9488),
+              ),
+              title: const Text('Cetak QR Code Siswa'),
+              subtitle: const Text('Tampilkan & Cetak QR per Siswa / Kelas'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AdminStudentQrScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.assessment_rounded,
+                color: Color(0xFF1E3A8A),
+              ),
               title: const Text('Rekapitulasi Kehadiran'),
               subtitle: const Text('Mingguan & Bulanan per Kelas'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const AdminAttendanceRecapScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const AdminAttendanceRecapScreen(),
+                  ),
                 );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.calendar_month, color: Color(0xFF0F172A)),
+              leading: const Icon(
+                Icons.calendar_month,
+                color: Color(0xFF0F172A),
+              ),
               title: const Text('Kelola & Tambah Jadwal KBM'),
               subtitle: const Text('CRUD Kelas 10, 11 & Jurusan'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const ManageScheduleListScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const ManageScheduleListScreen(),
+                  ),
                 );
               },
             ),
             ListTile(
-              leading: const Icon(Icons.mark_email_read_rounded, color: Colors.orange),
+              leading: const Icon(
+                Icons.post_add_rounded,
+                color: Color(0xFF7C3AED),
+              ),
+              title: const Text('Jadwal Absen Mapel Guru'),
+              subtitle: const Text(
+                'Tambah, ubah, lihat, dan hapus jadwal guru',
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const ManageTeacherAttendanceSchedulesScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.mark_email_read_rounded,
+                color: Colors.orange,
+              ),
               title: const Text('Persetujuan Izin / Sakit'),
               subtitle: const Text('Verifikasi surat pengajuan siswa'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const AdminLeaveApprovalScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const AdminLeaveApprovalScreen(),
+                  ),
                 );
               },
             ),
@@ -181,7 +271,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
               leading: const Icon(Icons.logout, color: Colors.red),
               title: const Text(
                 'Keluar (Logout)',
-                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  color: Colors.red,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               onTap: () => _logout(context),
             ),
@@ -219,13 +312,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.userData['name']?.toString() ?? 'Administrator',
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                            widget.userData['name']?.toString() ??
+                                'Administrator',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           const Text(
                             'Hak Akses: Pengelolaan Sekolah & Jadwal KBM',
-                            style: TextStyle(fontSize: 12, color: Colors.white70),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white70,
+                            ),
                           ),
                         ],
                       ),
@@ -237,7 +338,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
               const SizedBox(height: 24),
               const Text(
                 'Statistik Sistem',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
               ),
               const SizedBox(height: 12),
 
@@ -251,27 +356,57 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     )
                   : Row(
                       children: [
-                        Expanded(child: _StatCard(title: 'Total Siswa', count: '$_studentsCount', color: Colors.blue, icon: Icons.group_rounded)),
+                        Expanded(
+                          child: _StatCard(
+                            title: 'Total Siswa',
+                            count: '$_studentsCount',
+                            color: Colors.blue,
+                            icon: Icons.group_rounded,
+                          ),
+                        ),
                         const SizedBox(width: 12),
-                        Expanded(child: _StatCard(title: 'Total Kelas', count: '$_classesCount', color: Colors.purple, icon: Icons.class_rounded)),
+                        Expanded(
+                          child: _StatCard(
+                            title: 'Total Kelas',
+                            count: '$_classesCount',
+                            color: Colors.purple,
+                            icon: Icons.class_rounded,
+                          ),
+                        ),
                         const SizedBox(width: 12),
-                        Expanded(child: _StatCard(title: 'Jadwal KBM', count: '$_schedulesCount', color: Colors.green, icon: Icons.schedule_rounded)),
+                        Expanded(
+                          child: _StatCard(
+                            title: 'Jadwal KBM',
+                            count: '$_schedulesCount',
+                            color: Colors.green,
+                            icon: Icons.schedule_rounded,
+                          ),
+                        ),
                       ],
                     ),
 
               const SizedBox(height: 24),
               const Text(
                 'Menu Utama',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
               ),
               const SizedBox(height: 12),
 
-              // Menu Pengelolaan Admin di dalam 1 Card Box Besar (Gaya Dashboard Siswa)
+              // Menu Pengelolaan Admin di dalam 1 Card Box Besar
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 24,
+                    horizontal: 16,
+                  ),
                   child: Column(
                     children: [
                       Row(
@@ -284,7 +419,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (_) => const AdminAddStudentScreen()),
+                                MaterialPageRoute(
+                                  builder: (_) => const AdminAddStudentScreen(),
+                                ),
                               );
                             },
                           ),
@@ -295,7 +432,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (_) => const ManageClassesScreen()),
+                                MaterialPageRoute(
+                                  builder: (_) => const ManageClassesScreen(),
+                                ),
                               );
                             },
                           ),
@@ -306,7 +445,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (_) => const AdminAttendanceRecapScreen()),
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const AdminAttendanceRecapScreen(),
+                                ),
                               );
                             },
                           ),
@@ -323,7 +465,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (_) => const ManageScheduleListScreen()),
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const ManageScheduleListScreen(),
+                                ),
                               );
                             },
                           ),
@@ -334,12 +479,60 @@ class _AdminDashboardState extends State<AdminDashboard> {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (_) => const AdminLeaveApprovalScreen()),
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const AdminLeaveApprovalScreen(),
+                                ),
                               );
                             },
                           ),
-                          // Spacer kosong agar baris kedua tetap rapi seimbang 3 kolom
-                          const SizedBox(width: 75),
+                          _MenuBoxItem(
+                            title: 'QR Siswa',
+                            icon: Icons.qr_code_2_rounded,
+                            color: const Color(0xFF0D9488),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AdminStudentQrScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _MenuBoxItem(
+                            title: 'Tambah Guru',
+                            icon: Icons.person_add_alt_1_rounded,
+                            color: const Color(0xFF1E3A8A),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AdminAddTeacherScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _MenuBoxItem(
+                            title: 'Jadwal Absen',
+                            icon: Icons.post_add_rounded,
+                            color: const Color(0xFF7C3AED),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const ManageTeacherAttendanceSchedulesScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 75), // Spacer simetris 3 kolom
                         ],
                       ),
                     ],
@@ -360,7 +553,12 @@ class _StatCard extends StatelessWidget {
   final Color color;
   final IconData icon;
 
-  const _StatCard({required this.title, required this.count, required this.color, required this.icon});
+  const _StatCard({
+    required this.title,
+    required this.count,
+    required this.color,
+    required this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -369,14 +567,27 @@ class _StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 6, offset: const Offset(0, 2))],
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, color: color, size: 24),
           const SizedBox(height: 12),
-          Text(count, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+          Text(
+            count,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0F172A),
+            ),
+          ),
           const SizedBox(height: 2),
           Text(title, style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ],

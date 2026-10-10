@@ -8,9 +8,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:absensi_smkn74/features/attendance/scan_qr_screen.dart';
 import 'package:absensi_smkn74/main.dart';
 
 void main() {
+  test('Validasi jam absen keluar menerima rentang 15.00 - 17.00', () {
+    expect(ScanQrScreen.isCheckOutTimeAllowed(DateTime(2024, 1, 1, 14, 59)), isFalse);
+    expect(ScanQrScreen.isCheckOutTimeAllowed(DateTime(2024, 1, 1, 15, 0)), isTrue);
+    expect(ScanQrScreen.isCheckOutTimeAllowed(DateTime(2024, 1, 1, 17, 0)), isTrue);
+    expect(ScanQrScreen.isCheckOutTimeAllowed(DateTime(2024, 1, 1, 17, 1)), isFalse);
+  });
+
   testWidgets('Splash berpindah ke halaman login', (WidgetTester tester) async {
     await tester.pumpWidget(const AttendanceApp());
 

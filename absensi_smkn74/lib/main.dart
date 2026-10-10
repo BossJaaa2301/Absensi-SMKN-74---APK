@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'features/auth/login_screen.dart'; // Sesuaikan path menuju halaman login Anda
-import 'dart:math' as math;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,7 +60,6 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
   late AnimationController _controller;
-  late AnimationController _bgController;
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeTextAnimation;
 
@@ -68,17 +67,11 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
 
-    // 1. Controller Animasi Logo & Teks Muncul Mulus
+    // Controller Animasi Logo & Teks Muncul Mulus
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2500),
     );
-
-    // 2. Controller Background Ombak & Daun
-    _bgController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 6),
-    )..repeat();
 
     _scaleAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
       CurvedAnimation(
@@ -125,7 +118,6 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void dispose() {
     _controller.dispose();
-    _bgController.dispose();
     super.dispose();
   }
 
@@ -134,26 +126,27 @@ class _SplashScreenState extends State<SplashScreen>
     return Scaffold(
       body: Stack(
         children: [
-          // BACKGROUND LANDSCAPE: Pegunungan & Ombak Dinamis
+          // 1. BACKGROUND FOTO SEKOLAH (Menyesuaikan pubspec.yaml)
           Positioned.fill(
-            child: AnimatedBuilder(
-              animation: _bgController,
-              builder: (context, child) {
-                return CustomPaint(
-                  painter: MountainWaveAndLeavesPainter(
-                    progress: _bgController.value,
-                  ),
-                );
-              },
+            child: Image.asset(
+              'assets/sekolah_bg.png',
+              fit: BoxFit.cover,
             ),
           ),
 
-          // KONTEN UTAMA DI TENGAH
+          // 2. OVERLAY GELAP SEMI-TRANSPARAN (Agar teks & logo kontras dan mudah dibaca)
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.5),
+            ),
+          ),
+
+          // 3. KONTEN UTAMA DI TENGAH
           Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // 1. LOGO GAMBAR UTAMA (assets/logo.jpeg)
+                // LOGO UTAMA (assets/logo.jpeg)
                 ScaleTransition(
                   scale: _scaleAnimation,
                   child: Container(
@@ -192,7 +185,7 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
                 const SizedBox(height: 24),
 
-                // 2. TEKS & KONTEN MUNCUL DENGAN FADE IN
+                // TEKS & KONTEN MUNCUL DENGAN FADE IN
                 FadeTransition(
                   opacity: _fadeTextAnimation,
                   child: Column(
@@ -263,7 +256,7 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
                 const SizedBox(height: 40),
 
-                // Loading Indikator Halus
+                // LOADING INDIKATOR HALUS
                 FadeTransition(
                   opacity: _fadeTextAnimation,
                   child: const SizedBox(
@@ -281,120 +274,5 @@ class _SplashScreenState extends State<SplashScreen>
         ],
       ),
     );
-  }
-}
-
-// Custom Painter untuk Background Pegunungan, Ombak, dan Daun Berguguran
-class MountainWaveAndLeavesPainter extends CustomPainter {
-  final double progress;
-  MountainWaveAndLeavesPainter({required this.progress});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint skyPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [
-          Color(0xFF020617),
-          Color(0xFF0F172A),
-          Color(0xFF1E293B),
-        ],
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
-
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), skyPaint);
-
-    final Paint mountainBackPaint = Paint()
-      ..color = const Color(0xFF1E293B).withValues(alpha: 0.6)
-      ..style = PaintingStyle.fill;
-
-    Path mountainBack = Path();
-    mountainBack.moveTo(0, size.height * 0.65);
-    mountainBack.quadraticBezierTo(size.width * 0.25, size.height * 0.45, size.width * 0.5, size.height * 0.6);
-    mountainBack.quadraticBezierTo(size.width * 0.75, size.height * 0.75, size.width, size.height * 0.55);
-    mountainBack.lineTo(size.width, size.height);
-    mountainBack.lineTo(0, size.height);
-    mountainBack.close();
-    canvas.drawPath(mountainBack, mountainBackPaint);
-
-    final Paint mountainFrontPaint = Paint()
-      ..color = const Color(0xFF0F172A)
-      ..style = PaintingStyle.fill;
-
-    Path mountainFront = Path();
-    mountainFront.moveTo(0, size.height * 0.75);
-    mountainFront.quadraticBezierTo(size.width * 0.3, size.height * 0.6, size.width * 0.65, size.height * 0.72);
-    mountainFront.quadraticBezierTo(size.width * 0.85, size.height * 0.78, size.width, size.height * 0.7);
-    mountainFront.lineTo(size.width, size.height);
-    mountainFront.lineTo(0, size.height);
-    mountainFront.close();
-    canvas.drawPath(mountainFront, mountainFrontPaint);
-
-    final Paint wavePaint1 = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.25)
-      ..style = PaintingStyle.fill;
-
-    final Paint wavePaint2 = Paint()
-      ..color = const Color(0xFF0284C7).withValues(alpha: 0.4)
-      ..style = PaintingStyle.fill;
-
-    double waveOffset = progress * 2 * math.pi;
-
-    Path wavePath1 = Path();
-    wavePath1.moveTo(0, size.height * 0.88);
-    for (double x = 0; x <= size.width; x += 10) {
-      double y = size.height * 0.88 + math.sin(x * 0.015 + waveOffset) * 12;
-      wavePath1.lineTo(x, y);
-    }
-    wavePath1.lineTo(size.width, size.height);
-    wavePath1.lineTo(0, size.height);
-    wavePath1.close();
-    canvas.drawPath(wavePath1, wavePaint1);
-
-    Path wavePath2 = Path();
-    wavePath2.moveTo(0, size.height * 0.92);
-    for (double x = 0; x <= size.width; x += 10) {
-      double y = size.height * 0.92 + math.cos(x * 0.02 - waveOffset) * 15;
-      wavePath2.lineTo(x, y);
-    }
-    wavePath2.lineTo(size.width, size.height);
-    wavePath2.lineTo(0, size.height);
-    wavePath2.close();
-    canvas.drawPath(wavePath2, wavePaint2);
-
-    final Paint leafPaint = Paint()..style = PaintingStyle.fill;
-
-    final List<Map<String, dynamic>> leaves = [
-      {'xFactor': 0.15, 'baseSpeed': 0.7, 'size': 11.0, 'color': const Color(0xFF34D399)},
-      {'xFactor': 0.45, 'baseSpeed': 0.5, 'size': 14.0, 'color': const Color(0xFF10B981)},
-      {'xFactor': 0.85, 'baseSpeed': 0.85, 'size': 9.0, 'color': const Color(0xFF6EE7B7)},
-      {'xFactor': 0.3, 'baseSpeed': 0.6, 'size': 13.0, 'color': const Color(0xFF059669)},
-      {'xFactor': 0.7, 'baseSpeed': 0.65, 'size': 12.0, 'color': const Color(0xFF38BDF8)},
-    ];
-
-    for (var leaf in leaves) {
-      double p = (progress * leaf['baseSpeed'] + leaf['xFactor']) % 1.0;
-      double x = size.width * ((leaf['xFactor'] + math.sin(p * 2 * math.pi) * 0.15) % 1.0);
-      double y = size.height * 0.8 * p;
-
-      leafPaint.color = (leaf['color'] as Color).withValues(alpha: 0.5);
-
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(p * 4 * math.pi);
-
-      Path leafPath = Path();
-      leafPath.moveTo(0, -leaf['size']);
-      leafPath.quadraticBezierTo(leaf['size'] * 0.8, 0, 0, leaf['size']);
-      leafPath.quadraticBezierTo(-leaf['size'] * 0.8, 0, 0, -leaf['size']);
-
-      canvas.drawPath(leafPath, leafPaint);
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant MountainWaveAndLeavesPainter oldDelegate) {
-    return oldDelegate.progress != progress;
   }
 }

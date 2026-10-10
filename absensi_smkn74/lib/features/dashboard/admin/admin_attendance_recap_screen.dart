@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import '../../../core/network/api_service.dart';
+import '../../../core/utils/admin_report_generator.dart';
 
 class AdminAttendanceRecapScreen extends StatefulWidget {
   const AdminAttendanceRecapScreen({super.key});
@@ -23,7 +21,7 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
   // Filter State
   int? _selectedClassId;
   String _selectedClassName = '';
-  String _selectedPeriodType = 'monthly'; // 'monthly' atau 'weekly'
+  String _selectedPeriodType = 'daily'; // 'daily', 'weekly', 'monthly'
   DateTime _selectedDate = DateTime.now();
 
   @override
@@ -32,7 +30,6 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
     _fetchClasses();
   }
 
-  // Helper sanitasi teks ringan untuk Flutter (XSS Prevention)
   String _sanitize(String? val) {
     if (val == null) return '';
     return val
@@ -44,7 +41,49 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
         .replaceAll('/', '&#x2F;');
   }
 
-  // 1. Ambil Daftar Kelas untuk Dropdown
+  String _formatStatusDisplay(String rawStatus) {
+    final lower = rawStatus.toLowerCase().trim();
+    if (lower.contains('alpha') || lower.contains('alfa')) return 'Alfa';
+    if (lower == 'hadir') return 'Hadir';
+    if (lower == 'izin') return 'Izin';
+    if (lower == 'sakit') return 'Sakit';
+    if (lower == 'belum absen' || lower.isEmpty || lower == '-') return 'Belum Absen';
+    return lower[0].toUpperCase() + lower.substring(1);
+  }
+
+  String _formatNotesDisplay(dynamic rawNotes) {
+    if (rawNotes == null) return '-';
+    String notes = rawNotes.toString().trim();
+    if (notes.isEmpty || notes == '-') return '-';
+    return notes
+        .replaceAll(RegExp(r'\bOtomatis Alpha\b', caseSensitive: false), 'Otomatis Alfa')
+        .replaceAll(RegExp(r'\bAlpha\b', caseSensitive: false), 'Alfa');
+  }
+
+  Color _getStatusColor(String status) {
+    final s = status.toLowerCase().trim();
+    if (s.contains('hadir')) return const Color(0xFF16A34A);
+    if (s.contains('izin')) return const Color(0xFF2563EB);
+    if (s.contains('sakit')) return const Color(0xFFD97706);
+    if (s.contains('alfa') || s.contains('alpha')) return const Color(0xFFDC2626);
+    return Colors.blueGrey;
+  }
+
+  static String _getMonthName(int month) {
+    const months = [
+      '', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    return (month >= 1 && month <= 12) ? months[month] : '';
+  }
+
+  String _getWeeklyDateRangeText(DateTime date) {
+    int diffToMonday = date.weekday - 1;
+    DateTime monday = date.subtract(Duration(days: diffToMonday));
+    DateTime friday = monday.add(const Duration(days: 4));
+    return "${monday.day.toString().padLeft(2, '0')} ${_getMonthName(monday.month).substring(0, 3)} - ${friday.day.toString().padLeft(2, '0')} ${_getMonthName(friday.month).substring(0, 3)} ${friday.year}";
+  }
+
   Future<void> _fetchClasses() async {
     try {
       final classes = await _apiService.getAllClasses();
@@ -55,7 +94,7 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
           if (_classList.isNotEmpty) {
             _selectedClassId = _classList[0]['id'];
             _selectedClassName = _classList[0]['name'] ?? '';
-            _fetchRecapData(); // Otomatis ambil data rekap kelas pertama
+            _fetchRecapData();
           }
         });
       }
@@ -65,7 +104,6 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
     }
   }
 
-  // 2. Ambil Data Rekapitulasi Berdasarkan Kelas & Periode
   Future<void> _fetchRecapData() async {
     if (_selectedClassId == null) return;
 
@@ -80,8 +118,15 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
 
       if (response.statusCode == 200 && response.data['success'] == true) {
         if (mounted) {
+          List<dynamic> fetchedData = response.data['data'] ?? [];
+          fetchedData.sort((a, b) {
+            String nameA = (a['student_name'] ?? '').toString().toLowerCase();
+            String nameB = (b['student_name'] ?? '').toString().toLowerCase();
+            return nameA.compareTo(nameB);
+          });
+
           setState(() {
-            _recapList = response.data['data'] ?? [];
+            _recapList = fetchedData;
             _isLoadingRecap = false;
           });
         }
@@ -94,13 +139,17 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
     }
   }
 
-  // Pilih Tanggal
   Future<void> _selectDate(BuildContext context) async {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime(2025),
+      firstDate: DateTime(2024),
       lastDate: DateTime(2030),
+      helpText: _selectedPeriodType == 'weekly'
+          ? 'PILIH MINGGU (PILIH TANGGAL DI MINGGU TERSEBUT)'
+          : _selectedPeriodType == 'monthly'
+              ? 'PILIH BULAN (PILIH TANGGAL DI BULAN TERSEBUT)'
+              : 'PILIH TANGGAL',
     );
     if (picked != null && picked != _selectedDate) {
       setState(() {
@@ -110,241 +159,110 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
     }
   }
 
-  // 3. Fungsi Opsi Menu PDF (Preview, Download, atau Share) yang Aman dari Bug Print Service
-  Future<void> _generateAndPrintPdf() async {
+  // ─── PDF ACTION MODAL ────────────────────────────────────────────────────
+  void _openPdfActions() {
     if (_recapList.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tidak ada data rekap untuk dicetak ke PDF.')),
+        const SnackBar(content: Text('Tidak ada data rekap untuk diproses ke PDF.')),
       );
       return;
     }
 
-    showModalBottomSheet(
+    final List<Map<String, dynamic>> formattedReportData = _recapList.map((student) {
+      final rawStatus = student['status'] ?? '-';
+
+      return {
+        'student_name': student['student_name'] ?? '-',
+        'nis_nip': student['nisn'] ?? student['nis_nip'] ?? '-',
+        'status': _formatStatusDisplay(rawStatus),
+        'check_in_time': student['check_in_time'] ?? student['jam_masuk'] ?? '-',
+        'check_out_time': student['check_out_time'] ?? student['jam_keluar'] ?? '-',
+        'notes': _formatNotesDisplay(student['notes'] ?? student['keterangan']),
+        'hadir': student['total_hadir'] ?? student['hadir'] ?? 0,
+        'izin': student['total_izin'] ?? student['izin'] ?? 0,
+        'sakit': student['total_sakit'] ?? student['sakit'] ?? 0,
+        'alfa': student['total_alfa'] ?? student['total_alpha'] ?? student['alfa'] ?? 0,
+      };
+    }).toList();
+
+    final lowerPeriod = _selectedPeriodType.toLowerCase().trim();
+    final bool isMingguan = lowerPeriod == 'mingguan' || lowerPeriod == 'weekly';
+    final bool isBulanan = lowerPeriod == 'bulanan' || lowerPeriod == 'monthly';
+    final String periodLabelIndo = isMingguan ? 'Mingguan' : isBulanan ? 'Bulanan' : 'Harian';
+
+    AdminReportGenerator.showPdfActionModal(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Aksi Dokumen PDF',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Pilih tindakan untuk laporan rekapitulasi kehadiran.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: const Icon(Icons.preview_rounded, color: Colors.blue),
-                title: const Text('Pratinjau (Preview) PDF'),
-                subtitle: const Text('Lihat tampilan dokumen sebelum dibagikan'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await _processPdfAction(action: 'preview');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.download_rounded, color: Colors.green),
-                title: const Text('Unduh / Simpan PDF'),
-                subtitle: const Text('Simpan file PDF langsung ke perangkat'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await _processPdfAction(action: 'download');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.share_rounded, color: Colors.orange),
-                title: const Text('Bagikan PDF (WhatsApp / Email)'),
-                subtitle: const Text('Kirim file ke aplikasi lain dengan aman'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await _processPdfAction(action: 'share');
-                },
-              ),
-            ],
-          ),
-        );
-      },
+      reportData: formattedReportData,
+      className: _selectedClassName,
+      selectedDate: _selectedDate,
+      periodType: periodLabelIndo,
     );
   }
 
-  // Helper Pemrosesan Pembuatan PDF
-  Future<void> _processPdfAction({required String action}) async {
-    try {
-      final pdf = pw.Document();
-
-      pdf.addPage(
-        pw.MultiPage(
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(24),
-          build: (pw.Context context) {
-            return [
-              // Kop Laporan / Header
-              pw.Header(
-                level: 0,
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text('LAPORAN REKAPITULASI KEHADIRAN SISWA',
-                            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-                        pw.SizedBox(height: 4),
-                        pw.Text('Kelas: $_selectedClassName | Periode: ${_selectedPeriodType.toUpperCase()} (${_selectedDate.day}-${_selectedDate.month}-${_selectedDate.year})',
-                            style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey700)),
-                      ],
-                    ),
-                    pw.Text('SMKN 74 Jakarta',
-                        style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: PdfColors.blue800)),
-                  ],
-                ),
-              ),
-              pw.SizedBox(height: 16),
-
-              // Tabel Rincian Kehadiran
-              pw.TableHelper.fromTextArray(
-                headers: ['No', 'Nama Siswa', 'NISN', 'Hadir', 'Izin', 'Sakit', 'Alpha'],
-                data: List<List<String>>.generate(_recapList.length, (index) {
-                  final student = _recapList[index];
-                  return [
-                    (index + 1).toString(),
-                    student['student_name']?.toString() ?? '-',
-                    student['nisn']?.toString() ?? '-',
-                    student['total_hadir']?.toString() ?? '0',
-                    student['total_izin']?.toString() ?? '0',
-                    student['total_sakit']?.toString() ?? '0',
-                    student['total_alpha']?.toString() ?? '0',
-                  ];
-                }),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.white, fontSize: 10),
-                headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF1E3A8A)),
-                rowDecoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey300, width: 0.5))),
-                cellStyle: const pw.TextStyle(fontSize: 10),
-                cellAlignment: pw.Alignment.centerLeft,
-                columnWidths: {
-                  0: const pw.FlexColumnWidth(0.5),
-                  1: const pw.FlexColumnWidth(3.0),
-                  2: const pw.FlexColumnWidth(1.5),
-                  3: const pw.FlexColumnWidth(1.0),
-                  4: const pw.FlexColumnWidth(1.0),
-                  5: const pw.FlexColumnWidth(1.0),
-                  6: const pw.FlexColumnWidth(1.0),
-                },
-              ),
-
-              pw.SizedBox(height: 30),
-
-              // Bagian Tanda Tangan Pengesahan Guru / Admin
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.end,
-                children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.center,
-                    children: [
-                      pw.Text('Jakarta, ${DateTime.now().day}-${DateTime.now().month}-${DateTime.now().year}',
-                          style: const pw.TextStyle(fontSize: 10)),
-                      pw.SizedBox(height: 4),
-                      pw.Text('Mengetahui,\nAdministrator Sekolah / Wali Kelas',
-                          textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                      pw.SizedBox(height: 45),
-                      pw.Text('( ......................................... )',
-                          style: const pw.TextStyle(fontSize: 10)),
-                    ],
-                  ),
-                ],
-              ),
-            ];
-          },
-        ),
-      );
-
-      final bytes = await pdf.save();
-      final fileName = 'Rekap_Absensi_${_selectedClassName.replaceAll(' ', '_')}.pdf';
-
-      if (action == 'preview') {
-        await Printing.layoutPdf(
-          onLayout: (PdfPageFormat format) async => bytes,
-          name: fileName,
-        );
-      } else {
-        await Printing.sharePdf(bytes: bytes, filename: fileName);
-        if (action == 'download' && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('File PDF berhasil disiapkan untuk diunduh/disimpan!'), backgroundColor: Colors.green),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memproses PDF: $e'), backgroundColor: Colors.red),
-        );
-      }
-    }
-  }
-
-  // 4. Dialog Detail Siswa untuk Cross-Check Data
+  // ─── DETAIL SISWA DIALOG ────────────────────────────────────────────────
   void _showStudentDetailDialog(Map<String, dynamic> student) {
     final name = _sanitize(student['student_name']);
-    final nisn = _sanitize(student['nisn']);
-    final hadir = student['total_hadir'] ?? 0;
-    final izin = student['total_izin'] ?? 0;
-    final sakit = student['total_sakit'] ?? 0;
-    final alpha = student['total_alpha'] ?? 0;
+    final nisn = _sanitize(student['nisn'] ?? student['nis_nip']);
+    
+    final rawStatus = student['status'] ?? '-';
+    final displayStatus = _formatStatusDisplay(rawStatus);
+    final checkIn = student['check_in_time'] ?? student['jam_masuk'] ?? '-';
+    final checkOut = student['check_out_time'] ?? student['jam_keluar'] ?? '-';
+    final notes = _formatNotesDisplay(student['notes'] ?? student['keterangan']);
+
+    final hadir = student['total_hadir'] ?? student['hadir'] ?? 0;
+    final izin = student['total_izin'] ?? student['izin'] ?? 0;
+    final sakit = student['total_sakit'] ?? student['sakit'] ?? 0;
+    final alfa = student['total_alfa'] ?? student['total_alpha'] ?? student['alfa'] ?? 0;
 
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          title: Row(
             children: [
-              Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
-              const SizedBox(height: 4),
-              Text('NISN: $nisn', style: const TextStyle(fontSize: 13, color: Colors.grey)),
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: const Color(0xFFEFF6FF),
+                child: Text(
+                  name.isNotEmpty ? name[0].toUpperCase() : 'S',
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A))),
+                    Text('NISN: $nisn', style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                  ],
+                ),
+              ),
             ],
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Rincian Detail Kehadiran:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87),
-                  ),
-                  const SizedBox(height: 10),
-                  _buildDetailRow('Hadir', '$hadir hari', Colors.green, 'Siswa melakukan absensi tepat waktu.'),
-                  _buildDetailRow('Izin', '$izin hari', Colors.blue, 'Pengajuan izin disetujui (dengan lampiran).'),
-                  _buildDetailRow('Sakit', '$sakit hari', Colors.orange, 'Pengajuan sakit disetujui (dengan lampiran surat dokter).'),
-                  _buildDetailRow('Alpha', '$alpha hari', Colors.red, 'Tidak hadir tanpa keterangan / terlambat melewati batas jam 07:00 WIB.'),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.blue.withValues(alpha: 0.2)),
-                    ),
-                    child: const Text(
-                      '💡 Catatan Cross-Check:\nData di atas dihitung berdasarkan akumulasi absensi dan perizinan resmi yang disetujui pada periode ini. Gunakan rincian ini apabila terdapat perdebatan rekapitulasi dengan siswa atau wali murid.',
-                      style: TextStyle(fontSize: 11, color: Colors.blueGrey, height: 1.3),
-                    ),
-                  ),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _selectedPeriodType == 'daily' ? 'Rincian Kehadiran Harian:' : 'Rincian Akumulasi Periode:',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                ),
+                const SizedBox(height: 10),
+                if (_selectedPeriodType == 'daily') ...[
+                  _buildDetailRow('Status', displayStatus, _getStatusColor(rawStatus), notes != '-' && notes.isNotEmpty ? 'Keterangan: $notes' : 'Keterangan: -'),
+                  _buildDetailRow('Masuk', checkIn, const Color(0xFF16A34A), 'Waktu check-in sistem'),
+                  _buildDetailRow('Keluar', checkOut == '-' ? 'Belum Absen Keluar' : checkOut, const Color(0xFFD97706), 'Waktu check-out sistem'),
+                ] else ...[
+                  _buildDetailRow('Hadir', '$hadir hari', const Color(0xFF16A34A), 'Kehadiran tepat waktu'),
+                  _buildDetailRow('Izin', '$izin hari', const Color(0xFF2563EB), 'Pengajuan izin terkonfirmasi'),
+                  _buildDetailRow('Sakit', '$sakit hari', const Color(0xFFD97706), 'Surat keterangan sakit'),
+                  _buildDetailRow('Alfa', '$alfa hari', const Color(0xFFDC2626), 'Tanpa keterangan'),
                 ],
-              ),
+              ],
             ),
           ),
           actions: [
@@ -360,22 +278,19 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
 
   Widget _buildDetailRow(String title, String value, Color color, String description) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.05),
+        color: color.withOpacity(0.06),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        border: Border.all(color: color.withOpacity(0.2)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(6),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
             child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
           ),
           const SizedBox(width: 10),
@@ -385,7 +300,7 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
               children: [
                 Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: color)),
                 const SizedBox(height: 2),
-                Text(description, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                Text(description, style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
               ],
             ),
           ),
@@ -394,43 +309,87 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
     );
   }
 
+  // ─── AGREGAT PERHITUNGAN KELAS ───────────────────────────────────────────
+  Map<String, int> _calculateClassTotals() {
+    int hadir = 0;
+    int izin = 0;
+    int sakit = 0;
+    int alfa = 0;
+
+    for (final item in _recapList) {
+      if (_selectedPeriodType == 'daily') {
+        final st = (item['status'] ?? '').toString().toLowerCase();
+        if (st == 'hadir') {
+          hadir++;
+        } else if (st == 'izin') {
+          izin++;
+        } else if (st == 'sakit') {
+          sakit++;
+        } else if (st == 'alpha' || st == 'alfa') {
+          alfa++;
+        }
+      } else {
+        hadir += (item['total_hadir'] as num? ?? item['hadir'] as num? ?? 0).toInt();
+        izin += (item['total_izin'] as num? ?? item['izin'] as num? ?? 0).toInt();
+        sakit += (item['total_sakit'] as num? ?? item['sakit'] as num? ?? 0).toInt();
+        alfa += (item['total_alpha'] as num? ?? item['total_alfa'] as num? ?? item['alfa'] as num? ?? 0).toInt();
+      }
+    }
+    return {'hadir': hadir, 'izin': izin, 'sakit': sakit, 'alfa': alfa};
+  }
+
+  // ─── BUILD UI ────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final totals = _calculateClassTotals();
+    final totalPresensi = totals['hadir']! + totals['izin']! + totals['sakit']! + totals['alfa']!;
+    final attendanceRate = totalPresensi > 0 ? ((totals['hadir']! / totalPresensi) * 100).toStringAsFixed(1) : '0';
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1E3A8A),
-        title: const Text('Rekapitulasi Kehadiran Siswa', style: TextStyle(color: Colors.white, fontSize: 16)),
+        title: const Text('Rekapitulasi Kehadiran Siswa', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
             icon: const Icon(Icons.picture_as_pdf_rounded, color: Colors.white),
             tooltip: 'Cetak / Unduh PDF',
-            onPressed: _generateAndPrintPdf,
+            onPressed: _openPdfActions,
           ),
         ],
       ),
       body: _isLoadingClasses
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF1E3A8A)))
           : Column(
               children: [
-                // Bagian Filter Panel (Pilih Kelas, Periode, & Tanggal)
+                // ─── FILTER PANEL ──────────────────────────────────────
                 Container(
-                  padding: const EdgeInsets.all(16),
-                  color: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 6,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
                   child: Column(
                     children: [
                       DropdownButtonFormField<int>(
-                        initialValue: _selectedClassId,
+                        value: _selectedClassId,
                         decoration: InputDecoration(
                           labelText: 'Pilih Kelas',
+                          prefixIcon: const Icon(Icons.school_rounded, color: Color(0xFF1E3A8A), size: 20),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         ),
                         items: _classList.map<DropdownMenuItem<int>>((cls) {
                           return DropdownMenuItem<int>(
                             value: cls['id'],
-                            child: Text(_sanitize(cls['name'])),
+                            child: Text(_sanitize(cls['name']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                           );
                         }).toList(),
                         onChanged: (val) {
@@ -441,37 +400,41 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
                           _fetchRecapData();
                         },
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _selectedPeriodType,
-                              decoration: InputDecoration(
-                                labelText: 'Periode',
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(10),
                               ),
-                              items: const [
-                                DropdownMenuItem(value: 'monthly', child: Text('Bulanan')),
-                                DropdownMenuItem(value: 'weekly', child: Text('Mingguan')),
-                              ],
-                              onChanged: (val) {
-                                setState(() => _selectedPeriodType = val!);
-                                _fetchRecapData();
-                              },
+                              child: Row(
+                                children: [
+                                  _buildPeriodTab('daily', 'Harian'),
+                                  _buildPeriodTab('weekly', 'Mingguan'),
+                                  _buildPeriodTab('monthly', 'Bulanan'),
+                                ],
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _selectDate(context),
-                              icon: const Icon(Icons.calendar_today, size: 16),
-                              label: Text("${_selectedDate.day}-${_selectedDate.month}-${_selectedDate.year}"),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: () => _selectDate(context),
+                            icon: const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF1E3A8A)),
+                            label: Text(
+                              _selectedPeriodType == 'weekly'
+                                  ? _getWeeklyDateRangeText(_selectedDate)
+                                  : _selectedPeriodType == 'monthly'
+                                      ? "${_getMonthName(_selectedDate.month).substring(0, 3)} ${_selectedDate.year}"
+                                      : "${_selectedDate.day.toString().padLeft(2, '0')}/${_selectedDate.month.toString().padLeft(2, '0')}/${_selectedDate.year}",
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              side: const BorderSide(color: Color(0xFF93C5FD)),
                             ),
                           ),
                         ],
@@ -479,58 +442,288 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
                     ],
                   ),
                 ),
-                const Divider(height: 1),
 
-                // Bagian Tabel / Daftar Rekapitulasi Siswa
+                // ─── RINGKASAN AKUMULASI KELAS BANNER ──────────────────
+                if (_recapList.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF1E3A8A).withOpacity(0.18),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _selectedPeriodType == 'daily'
+                                  ? 'Ringkasan Kehadiran Hari Ini'
+                                  : _selectedPeriodType == 'weekly'
+                                      ? 'Total Akumulasi Mingguan'
+                                      : 'Total Akumulasi Bulanan',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '$attendanceRate% Kehadiran',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _buildSummaryStatItem('Hadir', '${totals['hadir']}', const Color(0xFF4ADE80)),
+                            _buildSummaryStatItem('Izin', '${totals['izin']}', const Color(0xFF93C5FD)),
+                            _buildSummaryStatItem('Sakit', '${totals['sakit']}', const Color(0xFFFDE047)),
+                            _buildSummaryStatItem('Alfa', '${totals['alfa']}', const Color(0xFFFCA5A5)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // ─── DAFTAR SISWA (REKAPAN) ───────────────────────────
                 Expanded(
                   child: _isLoadingRecap
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const Center(child: CircularProgressIndicator(color: Color(0xFF1E3A8A)))
                       : _recapList.isEmpty
-                          ? const Center(child: Text('Tidak ada data rekap untuk kelas ini.'))
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.assignment_outlined, size: 54, color: Colors.grey.shade400),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    'Tidak ada data rekap untuk kelas ini.',
+                                    style: TextStyle(fontSize: 14, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                                  ),
+                                ],
+                              ),
+                            )
                           : ListView.builder(
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                               itemCount: _recapList.length,
                               itemBuilder: (context, index) {
                                 final student = _recapList[index];
                                 final name = _sanitize(student['student_name']);
-                                final nisn = _sanitize(student['nisn']);
-                                final hadir = student['total_hadir'] ?? 0;
-                                final izin = student['total_izin'] ?? 0;
-                                final sakit = student['total_sakit'] ?? 0;
-                                final alpha = student['total_alpha'] ?? 0;
+                                final nisn = _sanitize(student['nisn'] ?? student['nis_nip']);
 
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  elevation: 2,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () => _showStudentDetailDialog(student), // Card bisa diklik untuk cross-check detail
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Text(
-                                                name,
-                                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                                if (_selectedPeriodType == 'daily') {
+                                  // ─── KARTU HARIAN ─────────────────────────
+                                  final rawStatus = student['status'] ?? '-';
+                                  final displayStatus = _formatStatusDisplay(rawStatus);
+                                  final statusColor = _getStatusColor(rawStatus);
+                                  final checkIn = student['check_in_time'] ?? student['jam_masuk'] ?? '-';
+                                  final checkOut = student['check_out_time'] ?? student['jam_keluar'] ?? '-';
+                                  final notes = _formatNotesDisplay(student['notes'] ?? student['keterangan']);
+
+                                  return Card(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    elevation: 1.5,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: () => _showStudentDetailDialog(student),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 18,
+                                                  backgroundColor: const Color(0xFFEFF6FF),
+                                                  child: Text(
+                                                    name.isNotEmpty ? name[0].toUpperCase() : 'S',
+                                                    style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                                                      const SizedBox(height: 2),
+                                                      Text('NISN: $nisn', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: statusColor.withOpacity(0.12),
+                                                    borderRadius: BorderRadius.circular(8),
+                                                    border: Border.all(color: statusColor.withOpacity(0.35)),
+                                                  ),
+                                                  child: Text(
+                                                    displayStatus,
+                                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: statusColor),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const Divider(height: 16),
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    const Icon(Icons.login_rounded, size: 14, color: Colors.green),
+                                                    const SizedBox(width: 4),
+                                                    Text('Masuk: $checkIn', style: const TextStyle(fontSize: 11, color: Colors.black87)),
+                                                  ],
+                                                ),
+                                                Row(
+                                                  children: [
+                                                    const Icon(Icons.logout_rounded, size: 14, color: Colors.orange),
+                                                    const SizedBox(width: 4),
+                                                    Text('Keluar: ${checkOut == null || checkOut == '-' ? '-' : checkOut}', style: const TextStyle(fontSize: 11, color: Colors.black87)),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                            if (notes != '-' && notes.isNotEmpty) ...[
+                                              const SizedBox(height: 6),
+                                              Container(
+                                                width: double.infinity,
+                                                padding: const EdgeInsets.all(6),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.grey.shade50,
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(color: Colors.grey.shade200),
+                                                ),
+                                                child: Text('Ket: $notes', style: const TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: Colors.blueGrey)),
                                               ),
-                                              const Icon(Icons.info_outline_rounded, size: 18, color: Colors.blueGrey),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                } else {
+                                  // ─── KARTU MINGGUAN & BULANAN ──────────────
+                                  final hadir = (student['total_hadir'] as num? ?? student['hadir'] as num? ?? 0).toInt();
+                                  final izin = (student['total_izin'] as num? ?? student['izin'] as num? ?? 0).toInt();
+                                  final sakit = (student['total_sakit'] as num? ?? student['sakit'] as num? ?? 0).toInt();
+                                  final alfa = (student['total_alpha'] as num? ?? student['total_alfa'] as num? ?? student['alfa'] as num? ?? 0).toInt();
+                                  final studentTotal = hadir + izin + sakit + alfa;
+                                  final studentPercent = studentTotal > 0 ? (hadir / studentTotal) : 0.0;
+
+                                  return Card(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    elevation: 1.5,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: () => _showStudentDetailDialog(student),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment: CrossAxisAlignment.center,
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 18,
+                                                  backgroundColor: const Color(0xFFEEF2FF),
+                                                  child: Text(
+                                                    name.isNotEmpty ? name[0].toUpperCase() : 'S',
+                                                    style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                                                      const SizedBox(height: 2),
+                                                      Text('NISN: $nisn', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: studentPercent >= 0.8
+                                                        ? Colors.green.shade50
+                                                        : studentPercent >= 0.6
+                                                            ? Colors.orange.shade50
+                                                            : Colors.red.shade50,
+                                                  borderRadius: BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: studentPercent >= 0.8
+                                                        ? Colors.green.shade300
+                                                        : studentPercent >= 0.6
+                                                            ? Colors.orange.shade300
+                                                            : Colors.red.shade300,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '${(studentPercent * 100).toInt()}%',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: studentPercent >= 0.8
+                                                        ? Colors.green.shade800
+                                                        : studentPercent >= 0.6
+                                                            ? Colors.orange.shade800
+                                                            : Colors.red.shade800,
+                                                  ),
+                                                ),
+                                              ),
                                             ],
                                           ),
-                                          const SizedBox(height: 2),
-                                          Text('NISN: $nisn', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                                          const Divider(height: 16),
+                                          const SizedBox(height: 10),
+                                          ClipRRect(
+                                            borderRadius: BorderRadius.circular(4),
+                                            child: LinearProgressIndicator(
+                                              value: studentPercent,
+                                              backgroundColor: Colors.grey.shade200,
+                                              valueColor: AlwaysStoppedAnimation<Color>(
+                                                studentPercent >= 0.8
+                                                    ? const Color(0xFF16A34A)
+                                                    : studentPercent >= 0.6
+                                                        ? const Color(0xFFD97706)
+                                                        : const Color(0xFFDC2626),
+                                              ),
+                                              minHeight: 5,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.spaceAround,
                                             children: [
-                                              _buildBadge('Hadir', '$hadir', Colors.green),
-                                              _buildBadge('Izin', '$izin', Colors.blue),
-                                              _buildBadge('Sakit', '$sakit', Colors.orange),
-                                              _buildBadge('Alpha', '$alpha', Colors.red),
+                                              _buildBadgeItem('Hadir', '$hadir', const Color(0xFF16A34A)),
+                                              _buildBadgeItem('Izin', '$izin', const Color(0xFF2563EB)),
+                                              _buildBadgeItem('Sakit', '$sakit', const Color(0xFFD97706)),
+                                              _buildBadgeItem('Alfa', '$alfa', const Color(0xFFDC2626)),
                                             ],
                                           ),
                                         ],
@@ -538,7 +731,8 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
                                     ),
                                   ),
                                 );
-                              },
+                              }
+                            },
                             ),
                 ),
               ],
@@ -546,22 +740,57 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
     );
   }
 
-  Widget _buildBadge(String label, String count, Color color) {
-    return Column(
-      children: [
-        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+  Widget _buildPeriodTab(String type, String title) {
+    final isSelected = _selectedPeriodType == type;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() => _selectedPeriodType = type);
+          _fetchRecapData();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
+            color: isSelected ? const Color(0xFF1E3A8A) : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
           child: Text(
-            count,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color),
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              color: isSelected ? Colors.white : Colors.blueGrey,
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryStatItem(String label, String value, Color color) {
+    return Column(
+      children: [
+        Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
+        const SizedBox(height: 2),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.w500)),
+      ],
+    );
+  }
+
+  Widget _buildBadgeItem(String label, String count, Color color) {
+    return Column(
+      children: [
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color)),
+        const SizedBox(height: 3),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color.withOpacity(0.3)),
+          ),
+          child: Text(count, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
         ),
       ],
     );

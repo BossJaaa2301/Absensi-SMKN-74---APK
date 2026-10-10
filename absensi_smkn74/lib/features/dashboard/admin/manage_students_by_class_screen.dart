@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/network/api_service.dart';
 import 'manage_student_screen.dart';
+import 'admin_student_qr_screen.dart';
 
 class ManageStudentsByClassScreen extends StatefulWidget {
   final int classId;
@@ -106,6 +107,23 @@ class _ManageStudentsByClassScreenState extends State<ManageStudentsByClassScree
         backgroundColor: const Color(0xFF0F172A), // Selaras dengan tema Admin Dashboard
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.qr_code_2_rounded),
+            tooltip: 'Lihat & Cetak QR Kelas Ini',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminStudentQrScreen(
+                    initialClassId: widget.classId,
+                    initialClassName: widget.className,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       // Tombol Tambah Siswa (FloatingActionButton) tetap dihapus sesuai aturan manajemen per kelas
       body: Column(

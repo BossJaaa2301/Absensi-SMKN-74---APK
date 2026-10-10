@@ -3,7 +3,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../../widgets/app_drawer.dart';
 import '../../widgets/profile_avatar.dart';
-import '../../attendance/scan_qr_screen.dart';
+import '../../profile/student_qr_card_screen.dart';
+import '../../attendance/attendance_history_screen.dart';
 import '../../../core/network/api_service.dart';
 
 // Import widget yang sudah dipisah
@@ -33,7 +34,7 @@ class _StudentDashboardState extends State<StudentDashboard>
   int _hadirCount = 0;
   int _izinCount = 0;
   int _sakitCount = 0;
-  int _alphaCount = 0;
+  int _alfaCount = 0;
 
   List<dynamic> _historyList = [];
   List<dynamic> _leaveHistoryList = [];
@@ -80,6 +81,22 @@ class _StudentDashboardState extends State<StudentDashboard>
         .replaceAll('&gt;', '>');
   }
 
+  // Helper untuk mengubah string status mentah menjadi format tulisan yang rapi (Misal: Alpha -> Alfa)
+  String _formatStatusDisplay(String rawStatus) {
+    final lower = rawStatus.toLowerCase();
+    if (lower.contains('alpha') || lower.contains('alfa')) {
+      return 'Alfa';
+    }
+    if (lower == 'hadir') return 'Hadir';
+    if (lower == 'izin') return 'Izin';
+    if (lower == 'sakit') return 'Sakit';
+    if (lower == 'approved') return 'Disetujui';
+    if (lower == 'pending') return 'Menunggu';
+    if (lower == 'rejected') return 'Ditolak';
+    if (lower.isEmpty) return '-';
+    return lower[0].toUpperCase() + lower.substring(1);
+  }
+
   bool _isValidTimeFormat(String input) {
     final RegExp timeRegex = RegExp(r'^([0-1]?[0-9]|2[0-3])[\.:][0-5][0-9]$');
     return timeRegex.hasMatch(input.trim());
@@ -116,7 +133,7 @@ class _StudentDashboardState extends State<StudentDashboard>
     }
 
     if (rawData is Map) {
-      if (rawData.containsKey('hadir') || rawData.containsKey('alpha')) {
+      if (rawData.containsKey('hadir') || rawData.containsKey('alpha') || rawData.containsKey('alfa') || rawData.containsKey('total_alpha')) {
         return Map<String, dynamic>.from(rawData);
       }
       final nestedData = rawData['data'];
@@ -183,10 +200,16 @@ class _StudentDashboardState extends State<StudentDashboard>
       final summary = _extractSummaryMap(summaryResult);
       if (summary != null) {
         setState(() {
-          _hadirCount = _parseInt(summary['hadir']);
-          _izinCount = _parseInt(summary['izin']);
-          _sakitCount = _parseInt(summary['sakit']);
-          _alphaCount = _parseInt(summary['alpha']);
+          _hadirCount = _parseInt(summary['hadir'] ?? summary['total_hadir']);
+          _izinCount = _parseInt(summary['izin'] ?? summary['total_izin']);
+          _sakitCount = _parseInt(summary['sakit'] ?? summary['total_sakit']);
+          _alfaCount = _parseInt(
+            summary['alfa'] ?? 
+            summary['alpha'] ?? 
+            summary['alfa_count'] ?? 
+            summary['alpha_count'] ?? 
+            summary['total_alpha']
+          );
         });
       }
     } catch (e) {
@@ -320,12 +343,17 @@ class _StudentDashboardState extends State<StudentDashboard>
                             item['alasan'] ??
                             'Tidak ada keterangan',
                       );
-                      final permitStatus = item['status']?.toString().toLowerCase() ?? '';
+                      
+                      final rawStatus = item['status']?.toString() ?? item['type']?.toString() ?? '';
+                      final displayStatusText = _formatStatusDisplay(rawStatus);
+                      final permitStatus = rawStatus.toLowerCase();
                       final rawCheckIn = item['check_in_time']?.toString();
                       final checkIn = rawCheckIn != null ? 'Masuk: ${_cleanTimeInput(rawCheckIn)}' : '';
 
                       Color statusColor = Colors.blueGrey;
-                      if (permitStatus == 'approved') {
+                      if (displayStatusText == 'Alfa') {
+                        statusColor = Colors.red;
+                      } else if (permitStatus == 'approved' || displayStatusText == 'Hadir') {
                         statusColor = Colors.green;
                       } else if (permitStatus == 'pending') {
                         statusColor = Colors.orange;
@@ -366,11 +394,11 @@ class _StudentDashboardState extends State<StudentDashboard>
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (permitStatus.isNotEmpty)
+                              if (rawStatus.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2, bottom: 2),
                                   child: Text(
-                                    'Status: ${permitStatus.toUpperCase()}',
+                                    'Status: $displayStatusText',
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
@@ -406,21 +434,6 @@ class _StudentDashboardState extends State<StudentDashboard>
     });
   }
 
-  Future<void> _openScannerAndRefresh() async {
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ScanQrScreen(userData: widget.userData),
-      ),
-    );
-    if (!mounted) return;
-    await Future.wait([
-      _fetchAttendanceSummary(),
-      _fetchTodayAttendanceStatus(),
-    ]);
-  }
-
   Future<void> _refreshDashboard() async {
     await Future.wait([
       _fetchAttendanceSummary(showLoading: true),
@@ -450,7 +463,7 @@ class _StudentDashboardState extends State<StudentDashboard>
     final String className = _sanitizeInput(widget.userData['class_name']?.toString() ?? '');
     final String major = _sanitizeInput(widget.userData['major']?.toString() ?? '');
     final String displaySubtext = (major.isNotEmpty && major.trim().toLowerCase() != className.trim().toLowerCase())
-        ? '$className • $major'
+        ? '$className\n$major'
         : className;
 
     final String studentName = _sanitizeInput(widget.userData['name']?.toString() ?? 'Siswa SMKN 74');
@@ -530,7 +543,7 @@ class _StudentDashboardState extends State<StudentDashboard>
                             ),
                             child: Text(
                               displaySubtext,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
@@ -588,7 +601,7 @@ class _StudentDashboardState extends State<StudentDashboard>
                                 Text(
                                   _hasCheckedInToday
                                       ? 'Anda sudah melakukan absen masuk pada pukul $_todayCheckInTime WIB (Kelas $_todayClassName)'
-                                      : 'Anda belum melakukan absen hari ini! Silakan scan QR Code untuk melakukan absensi.',
+                                      : 'Anda belum melakukan absen hari ini! Silakan tunjukkan Kartu QR Anda kepada Guru untuk dicatat kehadirannya.',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: _hasCheckedInToday ? Colors.green.shade900 : Colors.orange.shade900,
@@ -623,8 +636,15 @@ class _StudentDashboardState extends State<StudentDashboard>
                             color: Colors.green,
                             icon: Icons.check_circle_rounded,
                             onTap: () {
-                              final list = _historyList.where((e) => e['status']?.toString().toLowerCase() == 'hadir').toList();
-                              _showDetailDialog(context, 'Hadir', list);
+                              Future.microtask(() {
+                                final list = _historyList.where((e) {
+                                  if (e is! Map) return false;
+                                  return e['status']?.toString().toLowerCase() == 'hadir';
+                                }).toList();
+                                if (context.mounted) {
+                                  _showDetailDialog(context, 'Hadir', list);
+                                }
+                              });
                             },
                           ),
                         ),
@@ -636,23 +656,29 @@ class _StudentDashboardState extends State<StudentDashboard>
                             color: Colors.blue,
                             icon: Icons.assignment_rounded,
                             onTap: () {
-                              final list = _historyList.where((e) {
-                                final status = e['status']?.toString().toLowerCase() ?? '';
-                                final type = e['type']?.toString().toLowerCase() ?? '';
-                                final category = e['category']?.toString().toLowerCase() ?? '';
-                                return status.contains('izin') || type.contains('izin') || category.contains('izin');
-                              }).toList();
+                              Future.microtask(() {
+                                final list = _historyList.where((e) {
+                                  if (e is! Map) return false;
+                                  final status = e['status']?.toString().toLowerCase() ?? '';
+                                  final type = e['type']?.toString().toLowerCase() ?? '';
+                                  final category = e['category']?.toString().toLowerCase() ?? '';
+                                  return status.contains('izin') || type.contains('izin') || category.contains('izin');
+                                }).toList();
 
-                              final finalData = list.isNotEmpty
-                                  ? list
-                                  : _leaveHistoryList.where((e) {
-                                      final status = e['status']?.toString().toLowerCase() ?? '';
-                                      final type = e['type']?.toString().toLowerCase() ?? '';
-                                      final category = e['category']?.toString().toLowerCase() ?? '';
-                                      return status.contains('izin') || type.contains('izin') || category.contains('izin');
-                                    }).toList();
+                                final finalData = list.isNotEmpty
+                                    ? list
+                                    : _leaveHistoryList.where((e) {
+                                        if (e is! Map) return false;
+                                        final status = e['status']?.toString().toLowerCase() ?? '';
+                                        final type = e['type']?.toString().toLowerCase() ?? '';
+                                        final category = e['category']?.toString().toLowerCase() ?? '';
+                                        return status.contains('izin') || type.contains('izin') || category.contains('izin');
+                                      }).toList();
 
-                              _showDetailDialog(context, 'Izin', finalData.isNotEmpty ? finalData : _leaveHistoryList);
+                                if (context.mounted) {
+                                  _showDetailDialog(context, 'Izin', finalData.isNotEmpty ? finalData : _leaveHistoryList);
+                                }
+                              });
                             },
                           ),
                         ),
@@ -664,39 +690,50 @@ class _StudentDashboardState extends State<StudentDashboard>
                             color: Colors.orange,
                             icon: Icons.sick_rounded,
                             onTap: () {
-                              final list = _historyList.where((e) {
-                                final status = e['status']?.toString().toLowerCase() ?? '';
-                                final type = e['type']?.toString().toLowerCase() ?? '';
-                                final category = e['category']?.toString().toLowerCase() ?? '';
-                                return status.contains('sakit') || type.contains('sakit') || category.contains('sakit');
-                              }).toList();
+                              Future.microtask(() {
+                                final list = _historyList.where((e) {
+                                  if (e is! Map) return false;
+                                  final status = e['status']?.toString().toLowerCase() ?? '';
+                                  final type = e['type']?.toString().toLowerCase() ?? '';
+                                  final category = e['category']?.toString().toLowerCase() ?? '';
+                                  return status.contains('sakit') || type.contains('sakit') || category.contains('sakit');
+                                }).toList();
 
-                              final finalData = list.isNotEmpty
-                                  ? list
-                                  : _leaveHistoryList.where((e) {
-                                      final status = e['status']?.toString().toLowerCase() ?? '';
-                                      final type = e['type']?.toString().toLowerCase() ?? '';
-                                      final category = e['category']?.toString().toLowerCase() ?? '';
-                                      return status.contains('sakit') || type.contains('sakit') || category.contains('sakit');
-                                    }).toList();
+                                final finalData = list.isNotEmpty
+                                    ? list
+                                    : _leaveHistoryList.where((e) {
+                                        if (e is! Map) return false;
+                                        final status = e['status']?.toString().toLowerCase() ?? '';
+                                        final type = e['type']?.toString().toLowerCase() ?? '';
+                                        final category = e['category']?.toString().toLowerCase() ?? '';
+                                        return status.contains('sakit') || type.contains('sakit') || category.contains('sakit');
+                                      }).toList();
 
-                              _showDetailDialog(context, 'Sakit', finalData.isNotEmpty ? finalData : _leaveHistoryList);
+                                if (context.mounted) {
+                                  _showDetailDialog(context, 'Sakit', finalData.isNotEmpty ? finalData : _leaveHistoryList);
+                                }
+                              });
                             },
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: SummaryCard(
-                            title: 'Alpha',
-                            count: '$_alphaCount',
+                            title: 'Alfa',
+                            count: '$_alfaCount',
                             color: Colors.red,
                             icon: Icons.cancel_rounded,
                             onTap: () {
-                              final list = _historyList.where((e) {
-                                final s = e['status']?.toString().toLowerCase() ?? '';
-                                return s == 'alpha' || s == 'alpa';
-                              }).toList();
-                              _showDetailDialog(context, 'Alpha', list);
+                              Future.microtask(() {
+                                final list = _historyList.where((e) {
+                                  if (e is! Map) return false;
+                                  final s = e['status']?.toString().toLowerCase() ?? '';
+                                  return s == 'alfa' || s == 'alpa' || s.contains('alpha');
+                                }).toList();
+                                if (context.mounted) {
+                                  _showDetailDialog(context, 'Alfa', list);
+                                }
+                              });
                             },
                           ),
                         ),
@@ -741,26 +778,29 @@ class _StudentDashboardState extends State<StudentDashboard>
                   childAspectRatio: 0.80,
                   children: [
                     MenuIconItem(
-                      icon: Icons.qr_code_scanner_rounded,
-                      color: Colors.blue,
-                      label: 'Absen Masuk',
-                      onTap: _openScannerAndRefresh,
-                    ),
-                    MenuIconItem(
-                      icon: Icons.logout_rounded,
-                      color: Colors.orange.shade800,
-                      label: 'Absen Keluar',
-                      onTap: () async {
-                        await Navigator.push(
+                      icon: Icons.qr_code_rounded,
+                      color: const Color(0xFF1E3A8A),
+                      label: 'Kartu QR Saya',
+                      onTap: () {
+                        Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => ScanQrScreen(
-                              userData: widget.userData,
-                              isCheckOut: true,
-                            ),
+                            builder: (_) => StudentQrCardScreen(userData: widget.userData),
                           ),
                         );
-                        await _refreshDashboard();
+                      },
+                    ),
+                    MenuIconItem(
+                      icon: Icons.history_rounded,
+                      color: Colors.teal.shade700,
+                      label: 'Riwayat Absen',
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AttendanceScreen(userData: widget.userData),
+                          ),
+                        );
                       },
                     ),
                     MenuIconItem(

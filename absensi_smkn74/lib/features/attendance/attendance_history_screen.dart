@@ -71,16 +71,40 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
   }
 
-  // Pop-up Rincian Presensi Saat Kartu Diketuk
+  // Helper untuk memformat teks status agar menampilkan "Alfa" untuk status alpha/otomatis alpha
+  String _formatStatusText(String rawStatus) {
+    final lower = rawStatus.toLowerCase();
+    if (lower.contains('alpha')) {
+      return 'Alfa';
+    }
+    // Kapitalisasi huruf pertama untuk status lain (Hadir, Izin, Sakit)
+    if (lower.isEmpty) return '-';
+    return lower[0].toUpperCase() + lower.substring(1);
+  }
+
+  String _formatNotesText(dynamic rawNotes) {
+    if (rawNotes == null) return '-';
+    String notes = rawNotes.toString().trim();
+    if (notes.isEmpty || notes == '-') return '-';
+    return notes
+        .replaceAll(RegExp(r'\bOtomatis Alpha\b', caseSensitive: false), 'Otomatis Alfa')
+        .replaceAll(RegExp(r'\bAlpha\b', caseSensitive: false), 'Alfa');
+  }
+
+  // Pop-up Rincian Presensi Saat Kartu Diketuk (Disesuaikan dengan Status & Keterangan Backend)
   void _showDetailDialog(BuildContext context, Map<String, dynamic> item) {
     final String studentName = widget.userData['name'] ?? 'Siswa';
     final String nisn = widget.userData['nis_nip'] ?? '-';
     
-    // Pemetaan Tanggal & Waktu Presensi
+    // Pemetaan Tanggal & Waktu Presensi Masuk & Keluar
     final String date = item['formatted_date']?.toString() ?? item['date']?.toString().split('T')[0] ?? '-';
-    final String time = item['check_in_time']?.toString() ?? item['time']?.toString() ?? '07:00:00';
-    final String distance = item['distance_meters']?.toString() ?? '10';
-    final String status = (item['status'] ?? 'hadir').toString().toUpperCase();
+    final String checkInTime = item['check_in_time']?.toString() ?? item['time']?.toString() ?? '-';
+    final String checkOutTime = item['check_out_time']?.toString() ?? '-';
+    final String distance = item['distance_meters']?.toString() ?? '-';
+    
+    final String rawStatus = (item['status'] ?? '-').toString();
+    final String statusDisplay = _formatStatusText(rawStatus);
+    final String notes = _formatNotesText(item['notes']);
 
     // Pembersihan Format Kelas (Hanya mengambil tingkat X atau XI)
     final String rawClass = item['class_name']?.toString() ?? widget.userData['class_name'] ?? 'X';
@@ -123,9 +147,38 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 _buildDetailRow(Icons.school, 'JURUSAN', jurusanBersih),
                 _buildDetailRow(Icons.location_city, 'NAMA SEKOLAH', 'SMKN 74 Jakarta'),
                 _buildDetailRow(Icons.calendar_today, 'TANGGAL', date),
-                _buildDetailRow(Icons.access_time, 'WAKTU PRESENSI', '$time WIB'),
-                _buildDetailRow(Icons.social_distance, 'JARAK RADIUS', '$distance Meter'),
-                _buildDetailRow(Icons.info_outline, 'STATUS PRESENSI', status),
+                _buildDetailRow(Icons.access_time_filled, 'WAKTU MASUK', checkInTime == '-' ? '-' : '$checkInTime WIB'),
+                _buildDetailRow(Icons.exit_to_app, 'WAKTU PULANG', checkOutTime == '-' || checkOutTime == 'Belum Absen Keluar' ? 'Belum Absen Keluar' : '$checkOutTime WIB'),
+                _buildDetailRow(Icons.social_distance, 'JARAK RADIUS', distance == '-' ? '-' : '$distance Meter'),
+                
+                // Status dengan penanganan warna merah khusus untuk Alfa
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline, size: 18, color: Colors.grey[700]),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 110,
+                        child: Text('STATUS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey[700])),
+                      ),
+                      const Text(': ', style: TextStyle(fontWeight: FontWeight.bold)),
+                      Expanded(
+                        child: Text(
+                          statusDisplay,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: statusDisplay == 'Alfa' ? Colors.red : const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                _buildDetailRow(Icons.notes, 'KETERANGAN', notes),
               ],
             ),
           ),
@@ -187,9 +240,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String studentName = widget.userData['name'] ?? 'Siswa';
-    final String nisn = widget.userData['nis_nip'] ?? '-';
-
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -214,13 +264,26 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   itemCount: _historyList.length,
                   itemBuilder: (context, index) {
                     final item = _historyList[index];
-                    final String status = (item['status'] ?? 'hadir').toString().toUpperCase();
-                    final Color statusColor = status == 'HADIR' ? Colors.green : (status == 'IZIN' || status == 'SAKIT' ? Colors.orange : Colors.red);
+                    final String rawStatus = (item['status'] ?? '-').toString();
+                    final String statusDisplay = _formatStatusText(rawStatus);
+                    
+                    // Pewarnaan status yang dinamis (Hadir, Izin, Sakit, Alfa)
+                    Color statusColor = Colors.grey;
+                    final upperStatus = statusDisplay.toUpperCase();
+                    if (upperStatus == 'HADIR') {
+                      statusColor = Colors.green;
+                    } else if (upperStatus == 'IZIN' || upperStatus == 'SAKIT') {
+                      statusColor = Colors.orange;
+                    } else if (upperStatus == 'ALFA') {
+                      statusColor = Colors.red;
+                    }
                     
                     // Pemetaan Tanggal & Waktu pada Card Riwayat
                     final String date = item['formatted_date']?.toString() ?? item['date']?.toString().split('T')[0] ?? '-';
-                    final String time = item['check_in_time']?.toString() ?? item['time']?.toString() ?? '07:00:00';
-                    final String distance = item['distance_meters']?.toString() ?? '10';
+                    final String checkInTime = item['check_in_time']?.toString() ?? item['time']?.toString() ?? '-';
+                    final String checkOutTime = item['check_out_time']?.toString() ?? '-';
+                    final String distance = item['distance_meters']?.toString() ?? '-';
+                    final String notes = _formatNotesText(item['notes']);
 
                     // Pembersihan Format Kelas & Jurusan untuk Card
                     final String rawClass = item['class_name']?.toString() ?? widget.userData['class_name'] ?? 'X';
@@ -281,7 +344,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                       border: Border.all(color: statusColor.withValues(alpha: 0.4)),
                                     ),
                                     child: Text(
-                                      status,
+                                      statusDisplay, // Menggunakan teks "Alfa" (atau status lain) dengan warna merah/sesuai
                                       style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
                                     ),
                                   ),
@@ -289,13 +352,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               ),
                               const Divider(height: 20),
 
-                              _buildCardRow(Icons.badge_outlined, 'NISN', nisn),
-                              _buildCardRow(Icons.person_outline, 'NAMA SISWA', studentName),
+                              _buildCardRow(Icons.badge_outlined, 'NISN', widget.userData['nis_nip'] ?? '-'),
+                              _buildCardRow(Icons.person_outline, 'NAMA SISWA', widget.userData['name'] ?? 'Siswa'),
                               _buildCardRow(Icons.class_outlined, 'KELAS', kelasTingkat),
                               _buildCardRow(Icons.school_outlined, 'JURUSAN', jurusanBersih),
                               _buildCardRow(Icons.location_city_outlined, 'NAMA SEKOLAH', 'SMKN 74 Jakarta'),
-                              _buildCardRow(Icons.access_time_rounded, 'WAKTU PRESENSI', '$time WIB'),
-                              _buildCardRow(Icons.social_distance_rounded, 'JARAK RADIUS', '$distance Meter'),
+                              _buildCardRow(Icons.access_time_rounded, 'WAKTU MASUK', checkInTime == '-' ? '-' : '$checkInTime WIB'),
+                              _buildCardRow(Icons.exit_to_app_rounded, 'WAKTU PULANG', checkOutTime == '-' ? 'Belum Absen' : '$checkOutTime WIB'),
+                              _buildCardRow(Icons.social_distance_rounded, 'JARAK', distance == '-' ? 'Belum ada data' : '$distance Meter'),
+                              _buildCardRow(Icons.info_outline, 'KETERANGAN', notes),
 
                               const SizedBox(height: 12),
                               

@@ -17,9 +17,10 @@ const getKbmByClass = async (req, res) => {
     }
 
     const query = `
-      SELECT k.*, c.name AS class_name 
+      SELECT k.*, c.name AS class_name, u.name AS teacher_name, u.nis_nip AS teacher_nip 
       FROM kbm k
       JOIN classes c ON k.class_id = c.id
+      LEFT JOIN users u ON k.teacher_id = u.id
       WHERE k.class_id = ?
       ORDER BY FIELD(k.day, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'), k.start_time ASC
     `;
@@ -40,7 +41,7 @@ const getKbmByClass = async (req, res) => {
 // 2. POST: Menambah Jadwal KBM Baru (Untuk Admin - Dilengkapi Validasi Anti-Redundan & Bentrok Jam)
 const createKbm = async (req, res) => {
   try {
-    let { class_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year } = req.body;
+    let { class_id, teacher_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year } = req.body;
 
     if (!class_id || !subject_name || !day || !start_time || !end_time) {
       return res.status(400).json({ 
@@ -142,12 +143,13 @@ const createKbm = async (req, res) => {
 
     // Proses Insert ke Database
     const query = `
-      INSERT INTO kbm (class_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO kbm (class_id, teacher_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const [result] = await db.query(query, [
       class_id,
+      teacher_id || null,
       subject_name,
       subject_code || null,
       jam_ke || 'Jam Ke-1',
@@ -172,7 +174,7 @@ const createKbm = async (req, res) => {
 const updateKbm = async (req, res) => {
   try {
     const { id } = req.params;
-    let { class_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year } = req.body;
+    let { class_id, teacher_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year } = req.body;
 
     const [existing] = await db.query('SELECT * FROM kbm WHERE id = ?', [id]);
     if (existing.length === 0) {
@@ -282,12 +284,13 @@ const updateKbm = async (req, res) => {
     // Proses Update ke Database
     const query = `
       UPDATE kbm 
-      SET class_id = ?, subject_name = ?, subject_code = ?, jam_ke = ?, day = ?, start_time = ?, end_time = ?, academic_year = ?
+      SET class_id = ?, teacher_id = ?, subject_name = ?, subject_code = ?, jam_ke = ?, day = ?, start_time = ?, end_time = ?, academic_year = ?
       WHERE id = ?
     `;
 
     await db.query(query, [
       targetClassId,
+      teacher_id !== undefined ? teacher_id : currentData.teacher_id,
       subject_name || currentData.subject_name,
       subject_code !== undefined ? subject_code : currentData.subject_code,
       targetJamKe,

@@ -160,6 +160,7 @@ class _StudentQrCardScreenState extends State<StudentQrCardScreen> {
       'name': widget.userData['name'],
       'role': widget.userData['role'],
       'class_name': className,
+      'class_id': widget.userData['class_id'] ?? widget.userData['id_kelas'],
     });
 
     return Scaffold(
