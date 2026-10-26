@@ -1,13 +1,17 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
-const { addTeacher, getAllTeachers } = require('../controllers/teacher.controller');
+const { addTeacher, updateTeacher, deleteTeacher, getAllTeachers } = require('../controllers/teacher.controller');
 
 // ─── Manajemen Guru untuk Admin ─────────────────────────────────────────────
 router.post('/admin/teachers', addTeacher);
 router.get('/admin/teachers', getAllTeachers);
+router.put('/admin/teachers/:id', updateTeacher);
+router.delete('/admin/teachers/:id', deleteTeacher);
 router.post('/teachers', addTeacher);
 router.get('/teachers', getAllTeachers);
+router.put('/teachers/:id', updateTeacher);
+router.delete('/teachers/:id', deleteTeacher);
 
 // Endpoint Statistik Dashboard Guru
 router.get('/dashboard-stats', async (req, res) => {
@@ -123,6 +127,7 @@ router.get('/attendance-recap-by-class', async (req, res) => {
             s.id          AS student_id,
             s.name        AS student_name,
             COALESCE(s.nis, '-') AS nisn,
+            COALESCE(c.name, '-') AS class_name,
             COALESCE(
               a.status,
               CASE 
@@ -143,6 +148,7 @@ router.get('/attendance-recap-by-class', async (req, res) => {
             CASE WHEN LOWER(COALESCE(lp.type,'')) = 'izin'  AND LOWER(lp.status) = 'approved' THEN 1 ELSE 0 END AS total_izin,
             CASE WHEN LOWER(COALESCE(lp.type,'')) = 'sakit' AND LOWER(lp.status) = 'approved' THEN 1 ELSE 0 END AS total_sakit
         FROM students s
+        LEFT JOIN classes c ON c.id = s.class_id
         LEFT JOIN users  u  ON TRIM(u.nis_nip) = TRIM(s.nis)
         LEFT JOIN attendances  a  ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
         LEFT JOIN leave_permits lp ON (lp.user_id = s.id OR lp.user_id = u.id)
@@ -180,6 +186,7 @@ router.get('/attendance-recap-by-class', async (req, res) => {
         s.id   AS student_id,
         s.name AS student_name,
         COALESCE(s.nis, '-') AS nisn,
+        COALESCE(c.name, '-') AS class_name,
         u_map.id AS mapped_user_id,
         (
           SELECT COUNT(DISTINCT a.id) FROM attendances a
@@ -209,6 +216,7 @@ router.get('/attendance-recap-by-class', async (req, res) => {
             ${dateCondLeaves}
         ) AS total_sakit
       FROM students s
+      LEFT JOIN classes c ON c.id = s.class_id
       LEFT JOIN users u_map ON TRIM(u_map.nis_nip) = TRIM(s.nis)
       WHERE s.class_id = ?
       ORDER BY s.name ASC;
@@ -245,27 +253,27 @@ router.get('/subject-attendance', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Parameter class_id wajib diisi.' });
     }
 
-    // Ambil seluruh jadwal KBM kelas ini (filter teacher_id jika ada)
-    let queryKbm = `
+    // Jadwal absen guru dibuat oleh admin di teacher_schedules.
+    let querySchedules = `
       SELECT k.id, k.teacher_id, k.subject_name, k.subject_code, k.jam_ke, k.day, 
              TIME_FORMAT(k.start_time, '%H:%i') AS start_time,
              TIME_FORMAT(k.end_time, '%H:%i')   AS end_time,
              u.name AS teacher_name,
              u.nis_nip AS teacher_nip
-      FROM kbm k
+      FROM teacher_schedules k
       LEFT JOIN users u ON k.teacher_id = u.id
       WHERE k.class_id = ?
     `;
-    const paramsKbm = [classId];
+    const paramsSchedules = [classId];
     if (teacherId) {
-      queryKbm += ' AND k.teacher_id = ?';
-      paramsKbm.push(teacherId);
+      querySchedules += ' AND k.teacher_id = ?';
+      paramsSchedules.push(teacherId);
     } else {
-      queryKbm += ' AND k.teacher_id IS NOT NULL';
+      querySchedules += ' AND k.teacher_id IS NOT NULL';
     }
-    queryKbm += " ORDER BY FIELD(k.day, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'), k.start_time ASC";
+    querySchedules += " ORDER BY FIELD(k.day, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'), k.start_time ASC";
 
-    const [kbmRows] = await db.query(queryKbm, paramsKbm);
+    const [scheduleRows] = await db.query(querySchedules, paramsSchedules);
 
     // Ambil data absen mapel guru yang sudah tercatat pada tanggal tersebut
     const [attendedRows] = await db.query(`
@@ -281,7 +289,7 @@ router.get('/subject-attendance', async (req, res) => {
     }
 
     // Gabungkan jadwal dengan status kehadiran
-    const result = kbmRows.map(k => ({
+    const result = scheduleRows.map(k => ({
       ...k,
       is_attended: !!attendedMap[k.id],
       attendance_time: attendedMap[k.id]?.check_in_time || null,
@@ -348,7 +356,7 @@ router.post('/subject-attendance', async (req, res) => {
       `SELECT id, class_id, day, subject_name, jam_ke,
               TIME_FORMAT(start_time, '%H:%i') AS start_time,
               TIME_FORMAT(end_time, '%H:%i') AS end_time
-       FROM kbm
+       FROM teacher_schedules
        WHERE id = ? AND class_id = ?`,
       [kbmId, classId]
     );

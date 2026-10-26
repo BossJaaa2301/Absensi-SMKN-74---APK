@@ -2,9 +2,12 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcrypt');
 const db = require('../config/database');
-const { loginAdminOrUser, getPicketDailyMonitoring } = require('../controllers/auth.controller');
+const { loginAdminOrUser } = require('../controllers/auth.controller');
 const { verifyAdmin } = require('../middlewares/auth.middleware');
-const { getAdminDashboardStats } = require('../controllers/admin.controller');
+const { getAdminDashboardStats, getAdminStudentsQr } = require('../controllers/admin.controller');
+
+// Import Controller Manajemen Guru
+const { addTeacher, updateTeacher, deleteTeacher, getAllTeachers } = require('../controllers/teacher.controller');
 
 // Fungsi helper sederhana untuk membersihkan string dari potensi script berbahaya (XSS prevention)
 const sanitizeInput = (input) => {
@@ -292,7 +295,19 @@ router.delete('/students/:id', verifyAdmin, async (req, res) => {
   }
 });
 
+// ============================================================
+// 3. ROUTE MANAJEMEN GURU (ADMIN) - DIPERBAIKI POSISINYA
+// ============================================================
+router.post('/admin/teachers', verifyAdmin, addTeacher);
+router.get('/admin/teachers', verifyAdmin, getAllTeachers);
+router.put('/admin/teachers/:id', verifyAdmin, updateTeacher);
+router.delete('/admin/teachers/:id', verifyAdmin, deleteTeacher);
+
+// ============================================================
+// 4. ROUTE ADMIN DASHBOARD & REKAP
+// ============================================================
 router.get('/admin/dashboard-stats', verifyAdmin, getAdminDashboardStats);
+router.get('/admin/students-qr', verifyAdmin, getAdminStudentsQr);
 
 router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => {
   try {
@@ -335,7 +350,7 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
             s.name AS student_name,
             COALESCE(s.nis, '-') AS nisn,
             COALESCE(c.name, '-') AS class_name,
-            COALESCE(a.status, 'belum absen') AS status,
+            COALESCE(a.status, lp.type, 'belum absen') AS status,
             COALESCE(a.check_in_time, '-') AS jam_masuk,
             COALESCE(a.check_in_time, '-') AS check_in_time,
             COALESCE(a.check_out_time, '-') AS jam_keluar,
@@ -345,8 +360,26 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
         FROM students s
         LEFT JOIN classes c ON s.class_id = c.id
         LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
-        LEFT JOIN attendances a ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
-        LEFT JOIN leave_permits lp ON (lp.user_id = s.id OR lp.user_id = u.id) AND DATE(lp.date) = ? AND LOWER(lp.status) = 'approved'
+        LEFT JOIN (
+            SELECT sub.user_id, sub.status, sub.check_in_time, sub.check_out_time, sub.notes
+            FROM attendances sub
+            JOIN (
+                SELECT MAX(id) AS max_id 
+                FROM attendances 
+                WHERE DATE(date) = ? 
+                GROUP BY user_id
+            ) latest ON sub.id = latest.max_id
+        ) a ON a.user_id = u.id
+        LEFT JOIN (
+            SELECT l_sub.user_id, l_sub.status, l_sub.type, l_sub.reason
+            FROM leave_permits l_sub
+            JOIN (
+                SELECT MAX(id) AS max_id 
+                FROM leave_permits 
+                WHERE DATE(date) = ? AND LOWER(status) = 'approved'
+                GROUP BY user_id
+            ) l_latest ON l_sub.id = l_latest.max_id
+        ) lp ON lp.user_id = u.id
         WHERE s.class_id = ?
         ORDER BY s.name ASC;
       `;
@@ -362,16 +395,18 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
       });
     }
 
-    let dateConditionAttendances = "";
-    let dateConditionLeaves = "";
+    let dateCondition = "";
+    let queryParams = [];
 
     if (periodType === 'weekly') {
-      dateConditionAttendances = `AND YEARWEEK(a.date, 1) = YEARWEEK('${queryDate}', 1)`;
-      dateConditionLeaves = `AND YEARWEEK(lp.date, 1) = YEARWEEK('${queryDate}', 1)`;
+      dateCondition = "AND YEARWEEK(date, 1) = YEARWEEK(?, 1)";
+      queryParams.push(queryDate);
     } else {
-      dateConditionAttendances = `AND YEAR(a.date) = '${monthStr.slice(0, 4)}' AND MONTH(a.date) = '${monthStr.slice(5, 7)}'`;
-      dateConditionLeaves = `AND YEAR(lp.date) = '${monthStr.slice(0, 4)}' AND MONTH(lp.date) = '${monthStr.slice(5, 7)}'`;
+      dateCondition = "AND YEAR(date) = ? AND MONTH(date) = ?";
+      queryParams.push(monthStr.slice(0, 4), monthStr.slice(5, 7));
     }
+
+    queryParams.push(classId);
 
     const query = `
       SELECT 
@@ -379,42 +414,47 @@ router.get('/admin/attendance-recap-by-class', verifyAdmin, async (req, res) => 
         s.name AS student_name,
         COALESCE(s.nis, '-') AS nisn,
         COALESCE(c.name, '-') AS class_name,
-        u_map.id AS mapped_user_id,
-        (
-          SELECT COUNT(DISTINCT a.id) FROM attendances a 
-          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
-          AND LOWER(a.status) = 'hadir' ${dateConditionAttendances}
-        ) AS total_hadir,
-        (
-          SELECT COUNT(DISTINCT a.id) FROM attendances a 
-          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
-          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
-        ) AS total_alpha,
-        (
-          SELECT COUNT(DISTINCT a.id) FROM attendances a 
-          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
-          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
-        ) AS total_alfa,
-        (
-          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
-          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
-          AND LOWER(lp.type) = 'izin' AND LOWER(lp.status) = 'approved' 
-          ${dateConditionLeaves}
-        ) AS total_izin,
-        (
-          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
-          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
-          AND LOWER(lp.type) = 'sakit' AND LOWER(lp.status) = 'approved' 
-          ${dateConditionLeaves}
-        ) AS total_sakit
+        COALESCE(h.total_hadir, 0) AS total_hadir,
+        COALESCE(a_alpha.total_alpha, 0) AS total_alpha,
+        COALESCE(a_alpha.total_alpha, 0) AS total_alfa,
+        COALESCE(l_izin.total_izin, 0) AS total_izin,
+        COALESCE(l_sakit.total_sakit, 0) AS total_sakit
       FROM students s
       LEFT JOIN classes c ON s.class_id = c.id
-      LEFT JOIN users u_map ON TRIM(u_map.nis_nip) = TRIM(s.nis)
+      LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_hadir 
+        FROM attendances 
+        WHERE LOWER(status) = 'hadir' ${dateCondition}
+        GROUP BY user_id
+      ) h ON h.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_alpha 
+        FROM attendances 
+        WHERE LOWER(status) IN ('alpha', 'alfa') ${dateCondition}
+        GROUP BY user_id
+      ) a_alpha ON a_alpha.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_izin 
+        FROM leave_permits 
+        WHERE LOWER(type) = 'izin' AND LOWER(status) = 'approved'
+        GROUP BY user_id
+      ) l_izin ON l_izin.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_sakit 
+        FROM leave_permits 
+        WHERE LOWER(type) = 'sakit' AND LOWER(status) = 'approved'
+        GROUP BY user_id
+      ) l_sakit ON l_sakit.user_id = u.id
       WHERE s.class_id = ?
       ORDER BY s.name ASC;
     `;
 
-    const [rows] = await db.query(query, [classId]);
+    const finalQueryParams = periodType === 'weekly' 
+      ? [queryDate, queryDate, classId] 
+      : [monthStr.slice(0, 4), monthStr.slice(5, 7), monthStr.slice(0, 4), monthStr.slice(5, 7), classId];
+
+    const [rows] = await db.query(query, finalQueryParams);
 
     return res.status(200).json({
       success: true,
@@ -627,17 +667,17 @@ router.post('/kbm', verifyAdmin, async (req, res) => {
 });
 
 // ============================================================
-// ENDPOINT BARU: JADWAL ABSEN MAPEL GURU (MENGATASI ERROR 404)
+// ENDPOINT JADWAL ABSEN MAPEL GURU
 // ============================================================
 router.post('/jadwal-absen-mapel', verifyAdmin, async (req, res) => {
   try {
-    const kelas_id = sanitizeInput(String(req.body.kelas_id || ''));
-    const hari = sanitizeInput(String(req.body.hari || ''));
-    const guru_id = sanitizeInput(String(req.body.guru_id || ''));
+    const kelas_id = sanitizeInput(String(req.body.kelas_id || req.body.class_id || ''));
+    const hari = sanitizeInput(String(req.body.hari || req.body.day || ''));
+    const guru_id = sanitizeInput(String(req.body.guru_id || req.body.teacher_id || ''));
     const jam_ke = sanitizeInput(String(req.body.jam_ke || ''));
-    const nama_mapel = sanitizeInput(String(req.body.nama_mapel || ''));
-    const jam_mulai = sanitizeInput(String(req.body.jam_mulai || ''));
-    const jam_selesai = sanitizeInput(String(req.body.jam_selesai || ''));
+    const nama_mapel = sanitizeInput(String(req.body.nama_mapel || req.body.subject_name || ''));
+    const jam_mulai = sanitizeInput(String(req.body.jam_mulai || req.body.start_time || ''));
+    const jam_selesai = sanitizeInput(String(req.body.jam_selesai || req.body.end_time || ''));
 
     if (!kelas_id || !hari || !guru_id || !jam_ke || !nama_mapel || !jam_mulai || !jam_selesai) {
       return res.status(400).json({
@@ -654,7 +694,7 @@ router.post('/jadwal-absen-mapel', verifyAdmin, async (req, res) => {
       });
     }
 
-    const jamKeNum = parseInt(jam_ke, 10);
+    const jamKeNum = parseInt(jam_ke.replace(/[^0-9]/g, ''), 10);
     if (isNaN(jamKeNum) || jamKeNum < 1 || jamKeNum > 8) {
       return res.status(400).json({
         success: false,
@@ -662,31 +702,201 @@ router.post('/jadwal-absen-mapel', verifyAdmin, async (req, res) => {
       });
     }
 
-    // Sesuaikan nama tabel database Anda jika berbeda (misal: teacher_schedules atau kbm)
+    const formattedJamKe = `Jam Ke-${jamKeNum}`;
+
+    const [overlaps] = await db.query(
+      `SELECT id FROM teacher_schedules
+       WHERE day = ?
+         AND (
+           (class_id = ? AND jam_ke = ?)
+           OR (
+             (class_id = ? OR teacher_id = ?)
+             AND start_time < ? AND end_time > ?
+           )
+         )
+       LIMIT 1`,
+      [hari, kelas_id, formattedJamKe, kelas_id, guru_id, jam_mulai, jam_selesai]
+    );
+
+    if (overlaps.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: 'Jadwal bentrok dengan jadwal kelas atau jadwal mengajar guru lainnya.',
+      });
+    }
+
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    const academicYear = currentMonth >= 7 
+      ? `${currentYear}/${currentYear + 1}` 
+      : `${currentYear - 1}/${currentYear}`;
+
     const query = `
-      INSERT INTO kbm (class_id, teacher_id, subject_name, jam_ke, day, start_time, end_time, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+      INSERT INTO teacher_schedules (class_id, teacher_id, subject_name, jam_ke, day, start_time, end_time, academic_year, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
     `;
 
-    await db.query(query, [
+    const [result] = await db.query(query, [
       kelas_id,
       guru_id,
       nama_mapel,
-      `Jam Ke-${jamKeNum}`,
+      formattedJamKe,
       hari,
       jam_mulai,
-      jam_selesai
+      jam_selesai,
+      academicYear
     ]);
 
     return res.status(200).json({
       success: true,
-      message: 'Jadwal Absen Mapel Guru berhasil disimpan ke database!',
+      message: `Jadwal Absen Mapel Guru berhasil disimpan (TA: ${academicYear})!`,
+      data: { id: result.insertId, academic_year: academicYear }
     });
   } catch (error) {
     console.error('❌ Error Simpan Jadwal Absen Mapel Guru:', error);
     return res.status(500).json({
       success: false,
       message: 'Gagal menyimpan jadwal absen mapel guru ke database.',
+      error: error.message,
+    });
+  }
+});
+
+// ============================================================
+// ENDPOINT AMBIL JADWAL MENGAJAR GURU (UNTUK DASHBOARD GURU)
+// ============================================================
+router.get('/teacher/schedules/:teacherId', async (req, res) => {
+  try {
+    const teacherId = sanitizeInput(req.params.teacherId);
+
+    if (!teacherId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Teacher ID wajib disertakan.',
+      });
+    }
+
+    const query = `
+      SELECT 
+        ts.id,
+        ts.class_id,
+        c.name AS class_name,
+        ts.teacher_id,
+        ts.subject_name,
+        ts.jam_ke,
+        ts.day,
+        ts.start_time,
+        ts.end_time,
+        ts.academic_year,
+        CASE 
+          WHEN tsa.id IS NOT NULL THEN TRUE 
+          ELSE FALSE 
+        END AS is_attended,
+        tsa.check_in_time AS attendance_time
+      FROM teacher_schedules ts
+      LEFT JOIN classes c ON ts.class_id = c.id
+      LEFT JOIN teacher_subject_attendances tsa 
+        ON tsa.kbm_id = ts.id AND tsa.date = CURRENT_DATE()
+      WHERE ts.teacher_id = ?
+      ORDER BY 
+        FIELD(ts.day, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'),
+        ts.start_time ASC
+    `;
+
+    const [rows] = await db.query(query, [teacherId]);
+
+    return res.status(200).json({
+      success: true,
+      count: rows.length,
+      data: rows,
+    });
+  } catch (error) {
+    console.error('❌ Error Get Teacher Schedules:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal memuat jadwal mengajar guru dari server.',
+      error: error.message,
+    });
+  }
+});
+
+// ============================================================
+// ENDPOINT ABSENSI MAPEL GURU (UNTUK CHECK-IN KBM)
+// ============================================================
+router.post('/teacher/subject-attendance', async (req, res) => {
+  try {
+    const kbm_id = sanitizeInput(String(req.body.kbm_id || ''));
+    const class_id = sanitizeInput(String(req.body.class_id || ''));
+
+    if (!kbm_id) {
+      return res.status(400).json({
+        success: false,
+        message: 'KBM ID wajib disertakan!',
+      });
+    }
+
+    const [scheduleRows] = await db.query(
+      'SELECT id, teacher_id, class_id, subject_name FROM teacher_schedules WHERE id = ?',
+      [kbm_id]
+    );
+
+    if (scheduleRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Jadwal KBM tidak ditemukan di server.',
+      });
+    }
+
+    const schedule = scheduleRows[0];
+
+    const [existingAttendance] = await db.query(
+      `SELECT id, check_in_time FROM teacher_subject_attendances 
+       WHERE kbm_id = ? AND date = CURRENT_DATE()`,
+      [kbm_id]
+    );
+
+    if (existingAttendance.length > 0) {
+      return res.status(200).json({
+        success: true,
+        message: 'Absensi untuk mata pelajaran ini sudah tercatat sebelumnya.',
+        data: {
+          check_in_time: existingAttendance[0].check_in_time,
+        },
+      });
+    }
+
+    const insertQuery = `
+      INSERT INTO teacher_subject_attendances (kbm_id, teacher_id, class_id, date, check_in_time, status, created_at)
+      VALUES (?, ?, ?, CURRENT_DATE(), CURRENT_TIME(), 'hadir', NOW())
+    `;
+
+    const [result] = await db.query(insertQuery, [
+      kbm_id,
+      schedule.teacher_id,
+      class_id || schedule.class_id,
+    ]);
+
+    const [insertedRows] = await db.query(
+      'SELECT check_in_time FROM teacher_subject_attendances WHERE id = ?',
+      [result.insertId]
+    );
+
+    const checkInTime = insertedRows.length > 0 ? insertedRows[0].check_in_time : new Date().toLocaleTimeString('en-GB', { hour12: false });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Absen masuk mata pelajaran berhasil dicatat!',
+      data: {
+        id: result.insertId,
+        check_in_time: checkInTime,
+      },
+    });
+  } catch (error) {
+    console.error('❌ Error Teacher Subject Attendance:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal mencatat absensi mata pelajaran di server.',
       error: error.message,
     });
   }
@@ -734,7 +944,84 @@ router.get('/kbm/:class_id', async (req, res) => {
 // ============================================================
 // 5. ROUTE GURU PIKET & DASHBOARD GURU
 // ============================================================
-router.get('/picket/daily-monitoring', getPicketDailyMonitoring);
+router.get('/picket/daily-monitoring', async (req, res) => {
+  try {
+    const dateQuery = sanitizeInput(req.query.date || new Date().toISOString().slice(0, 10));
+    
+    const [attendanceRows] = await db.query(`
+      SELECT 
+        s.id AS student_id,
+        s.name AS student_name,
+        COALESCE(s.nis, u.nis_nip, '-') AS nis_nip,
+        COALESCE(c.name, '-') AS class_name,
+        COALESCE(
+          MAX(a.status), 
+          CASE 
+            WHEN LOWER(MAX(lp.type)) = 'izin' THEN 'izin'
+            WHEN LOWER(MAX(lp.type)) = 'sakit' THEN 'sakit'
+            ELSE 'belum absen'
+          END
+        ) AS status,
+        COALESCE(MAX(a.date), ?) AS date,
+        COALESCE(MIN(a.check_in_time), '-') AS check_in_time,
+        COALESCE(MAX(a.check_out_time), '-') AS check_out_time,
+        COALESCE(MAX(a.notes), MAX(lp.reason), '-') AS notes
+      FROM students s
+      LEFT JOIN classes c ON s.class_id = c.id
+      LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
+      LEFT JOIN attendances a ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
+      LEFT JOIN leave_permits lp ON (lp.user_id = s.id OR lp.user_id = u.id) AND DATE(lp.date) = ? AND LOWER(lp.status) = 'approved'
+      GROUP BY s.id, s.name, s.nis, u.nis_nip, c.name
+      ORDER BY c.name ASC, s.name ASC
+    `, [dateQuery, dateQuery, dateQuery, dateQuery]);
+
+    const [leaveRows] = await db.query(`
+      SELECT 
+        lp.id, 
+        lp.user_id, 
+        COALESCE(u.name, s.name) AS student_name, 
+        COALESCE(u.nis_nip, s.nis, '-') AS nis_nip,
+        COALESCE(c.name, '-') AS class_name, 
+        lp.type, 
+        lp.date, 
+        lp.reason, 
+        lp.status
+      FROM leave_permits lp
+      LEFT JOIN users u ON lp.user_id = u.id
+      LEFT JOIN students s ON s.id = lp.user_id OR s.nis = u.nis_nip
+      LEFT JOIN classes c ON s.class_id = c.id
+      WHERE DATE(lp.date) = ?
+    `, [dateQuery]);
+
+    let hadirCount = 0;
+    let alfaCount = 0;
+    let izinCount = 0;
+    let sakitCount = 0;
+
+    attendanceRows.forEach(row => {
+      const st = String(row.status).toLowerCase();
+      if (st === 'hadir') hadirCount++;
+      else if (st === 'alfa' || st === 'alpha') alfaCount++;
+      else if (st === 'izin') izinCount++;
+      else if (st === 'sakit') sakitCount++;
+    });
+
+    return res.status(200).json({
+      success: true,
+      summary: {
+        hadir: hadirCount,
+        izin: izinCount,
+        sakit: sakitCount,
+        alfa: alfaCount
+      },
+      attendance_list: attendanceRows,
+      leaves_list: leaveRows
+    });
+  } catch (error) {
+    console.error('❌ Error Picket Daily Monitoring:', error);
+    return res.status(500).json({ success: false, message: 'Gagal memuat monitoring guru piket.' });
+  }
+});
 
 router.get('/teacher/attendance-recap-by-class', async (req, res) => {
   try {
@@ -773,29 +1060,36 @@ router.get('/teacher/attendance-recap-by-class', async (req, res) => {
             s.id AS student_id,
             s.name AS student_name,
             COALESCE(s.nis, '-') AS nisn,
-            COALESCE(
-              a.status, 
-              CASE 
-                WHEN LOWER(lp.type) = 'izin' THEN 'izin'
-                WHEN LOWER(lp.type) = 'sakit' THEN 'sakit'
-                ELSE 'belum absen'
-              END
-            ) AS status,
+            COALESCE(c.name, '-') AS class_name,
+            COALESCE(a.status, lp.type, 'belum absen') AS status,
             COALESCE(a.check_in_time, '-') AS jam_masuk,
             COALESCE(a.check_in_time, '-') AS check_in_time,
             COALESCE(a.check_out_time, '-') AS jam_keluar,
             COALESCE(a.check_out_time, '-') AS check_out_time,
-            COALESCE(a.notes, lp.reason, 'Tanpa Keterangan') AS keterangan,
-            COALESCE(a.notes, lp.reason, '-') AS notes,
-            CASE WHEN LOWER(COALESCE(a.status, '')) = 'hadir' THEN 1 ELSE 0 END AS total_hadir,
-            CASE WHEN LOWER(COALESCE(a.status, '')) IN ('alpha', 'alfa') THEN 1 ELSE 0 END AS total_alpha,
-            CASE WHEN LOWER(COALESCE(a.status, '')) IN ('alpha', 'alfa') THEN 1 ELSE 0 END AS total_alfa,
-            CASE WHEN LOWER(COALESCE(lp.type, '')) = 'izin' AND LOWER(lp.status) = 'approved' THEN 1 ELSE 0 END AS total_izin,
-            CASE WHEN LOWER(COALESCE(lp.type, '')) = 'sakit' AND LOWER(lp.status) = 'approved' THEN 1 ELSE 0 END AS total_sakit
+            COALESCE(a.notes, lp.reason, 'Tanpa Keterangan') AS notes
         FROM students s
+        LEFT JOIN classes c ON s.class_id = c.id
         LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
-        LEFT JOIN attendances a ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
-        LEFT JOIN leave_permits lp ON (lp.user_id = s.id OR lp.user_id = u.id) AND DATE(lp.date) = ? AND LOWER(lp.status) = 'approved'
+        LEFT JOIN (
+            SELECT sub.user_id, sub.status, sub.check_in_time, sub.check_out_time, sub.notes
+            FROM attendances sub
+            JOIN (
+                SELECT MAX(id) AS max_id 
+                FROM attendances 
+                WHERE DATE(date) = ? 
+                GROUP BY user_id
+            ) latest ON sub.id = latest.max_id
+        ) a ON a.user_id = u.id
+        LEFT JOIN (
+            SELECT l_sub.user_id, l_sub.status, l_sub.type, l_sub.reason
+            FROM leave_permits l_sub
+            JOIN (
+                SELECT MAX(id) AS max_id 
+                FROM leave_permits 
+                WHERE DATE(date) = ? AND LOWER(status) = 'approved'
+                GROUP BY user_id
+            ) l_latest ON l_sub.id = l_latest.max_id
+        ) lp ON lp.user_id = u.id
         WHERE s.class_id = ?
         ORDER BY s.name ASC;
       `;
@@ -803,69 +1097,72 @@ router.get('/teacher/attendance-recap-by-class', async (req, res) => {
 
       return res.status(200).json({
         success: true,
-        class_id: parseInt(classId, 10),
+        class_id: classId,
         period_type: periodType,
         target_date: queryDate,
         count: rows.length,
-        data: rows
+        data: rows,
       });
     }
 
-    let dateConditionAttendances = "";
-    let dateConditionLeaves = "";
-
+    let dateCondition = "";
     if (periodType === 'weekly') {
-      dateConditionAttendances = `AND YEARWEEK(a.date, 1) = YEARWEEK('${queryDate}', 1)`;
-      dateConditionLeaves = `AND YEARWEEK(lp.date, 1) = YEARWEEK('${queryDate}', 1)`;
+      dateCondition = "AND YEARWEEK(date, 1) = YEARWEEK(?, 1)";
     } else {
-      dateConditionAttendances = `AND YEAR(a.date) = '${monthStr.slice(0, 4)}' AND MONTH(a.date) = '${monthStr.slice(5, 7)}'`;
-      dateConditionLeaves = `AND YEAR(lp.date) = '${monthStr.slice(0, 4)}' AND MONTH(lp.date) = '${monthStr.slice(5, 7)}'`;
+      dateCondition = "AND YEAR(date) = ? AND MONTH(date) = ?";
     }
 
     const query = `
       SELECT 
-        s.id AS user_id,
+        s.id AS student_id,
         s.name AS student_name,
         COALESCE(s.nis, '-') AS nisn,
-        u_map.id AS mapped_user_id,
-        (
-          SELECT COUNT(DISTINCT a.id) FROM attendances a 
-          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
-          AND LOWER(a.status) = 'hadir' ${dateConditionAttendances}
-        ) AS total_hadir,
-        (
-          SELECT COUNT(DISTINCT a.id) FROM attendances a 
-          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
-          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
-        ) AS total_alpha,
-        (
-          SELECT COUNT(DISTINCT a.id) FROM attendances a 
-          WHERE (a.user_id = s.id OR a.user_id = u_map.id)
-          AND (LOWER(a.status) IN ('alpha', 'alfa')) ${dateConditionAttendances}
-        ) AS total_alfa,
-        (
-          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
-          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
-          AND LOWER(lp.type) = 'izin' AND LOWER(lp.status) = 'approved' 
-          ${dateConditionLeaves}
-        ) AS total_izin,
-        (
-          SELECT COUNT(DISTINCT lp.id) FROM leave_permits lp 
-          WHERE (lp.user_id = s.id OR lp.user_id = u_map.id)
-          AND LOWER(lp.type) = 'sakit' AND LOWER(lp.status) = 'approved' 
-          ${dateConditionLeaves}
-        ) AS total_sakit
+        COALESCE(c.name, '-') AS class_name,
+        COALESCE(h.total_hadir, 0) AS total_hadir,
+        COALESCE(a_alpha.total_alpha, 0) AS total_alpha,
+        COALESCE(a_alpha.total_alpha, 0) AS total_alfa,
+        COALESCE(l_izin.total_izin, 0) AS total_izin,
+        COALESCE(l_sakit.total_sakit, 0) AS total_sakit
       FROM students s
-      LEFT JOIN users u_map ON TRIM(u_map.nis_nip) = TRIM(s.nis)
+      LEFT JOIN classes c ON s.class_id = c.id
+      LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_hadir 
+        FROM attendances 
+        WHERE LOWER(status) = 'hadir' ${dateCondition}
+        GROUP BY user_id
+      ) h ON h.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_alpha 
+        FROM attendances 
+        WHERE LOWER(status) IN ('alpha', 'alfa') ${dateCondition}
+        GROUP BY user_id
+      ) a_alpha ON a_alpha.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_izin 
+        FROM leave_permits 
+        WHERE LOWER(type) = 'izin' AND LOWER(status) = 'approved'
+        GROUP BY user_id
+      ) l_izin ON l_izin.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(DISTINCT id) AS total_sakit 
+        FROM leave_permits 
+        WHERE LOWER(type) = 'sakit' AND LOWER(status) = 'approved'
+        GROUP BY user_id
+      ) l_sakit ON l_sakit.user_id = u.id
       WHERE s.class_id = ?
       ORDER BY s.name ASC;
     `;
 
-    const [rows] = await db.query(query, [classId]);
+    const queryParams = periodType === 'weekly' 
+      ? [queryDate, queryDate, classId] 
+      : [monthStr.slice(0, 4), monthStr.slice(5, 7), monthStr.slice(0, 4), monthStr.slice(5, 7), classId];
+
+    const [rows] = await db.query(query, queryParams);
 
     return res.status(200).json({
       success: true,
-      class_id: parseInt(classId, 10),
+      class_id: classId,
       period_type: periodType,
       target_date: queryDate,
       count: rows.length,
@@ -875,7 +1172,7 @@ router.get('/teacher/attendance-recap-by-class', async (req, res) => {
     console.error('❌ Error Teacher Recap By Class:', error);
     return res.status(500).json({
       success: false,
-      message: 'Gagal memuat rekapitulasi kehadiran kelas untuk guru.',
+      message: 'Gagal memuat rekapitulasi kehadiran per kelas.',
       error: error.message,
     });
   }
@@ -960,10 +1257,5 @@ router.get('/teacher/today-attendance', async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 });
-
-// ─── Manajemen Guru untuk Admin ──────────────────────────────
-const { addTeacher, getAllTeachers } = require('../controllers/teacher.controller');
-router.post('/admin/teachers', addTeacher);
-router.get('/admin/teachers', getAllTeachers);
 
 module.exports = router;

@@ -348,7 +348,7 @@ const getAttendanceSummary = async (req, res) => {
   }
 };
 
-// 4. PEMBARUAN: Fungsi Rekap Kehadiran Berdasarkan Kelas (Memperbaiki error parsing class_id menjadi int)
+// 4. PEMBARUAN: Fungsi Rekap Kehadiran Berdasarkan Kelas (Menggunakan Subquery Terisolasi untuk Harian, Mingguan, & Bulanan agar Aman dari ONLY_FULL_GROUP_BY)
 const getClassAttendanceReport = async (req, res) => {
   try {
     const rawClassId = sanitizeInput(req.query.class_id || req.query.class_name || '');
@@ -401,8 +401,17 @@ const getClassAttendanceReport = async (req, res) => {
             COALESCE(a.check_out_time, '-') AS check_out_time,
             COALESCE(a.notes, '-') AS notes
         FROM users s
-        LEFT JOIN attendances a ON s.id = a.user_id AND DATE(a.date) = ?
-        WHERE s.class_id = ? AND (s.role = 'student' OR s.role = 'siswa' OR s.role IS NULL)
+        LEFT JOIN (
+            SELECT sub.user_id, sub.status, sub.check_in_time, sub.check_out_time, sub.notes
+            FROM attendances sub
+            JOIN (
+                SELECT MAX(id) AS max_id 
+                FROM attendances 
+                WHERE DATE(date) = ? 
+                GROUP BY user_id
+            ) latest ON sub.id = latest.max_id
+        ) a ON s.id = a.user_id
+        WHERE s.class_id = ? AND s.role IN ('student', 'siswa')
         ORDER BY s.name ASC;
       `;
       const [rows] = await db.query(query, [startDate, classId]);
@@ -416,6 +425,7 @@ const getClassAttendanceReport = async (req, res) => {
         data: rows
       });
     } else {
+      // PERBAIKAN MINGGUAN & BULANAN: Menggunakan subquery terisolasi tanpa klausa GROUP BY di level utama, sehingga sepenuhnya kompatibel dengan mode ONLY_FULL_GROUP_BY
       const query = `
         SELECT 
           s.id AS student_id,
@@ -431,27 +441,26 @@ const getClassAttendanceReport = async (req, res) => {
           FROM attendances 
           WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(status) = 'hadir' 
           GROUP BY user_id
-        ) h ON CAST(h.user_id AS CHAR) = CAST(s.id AS CHAR)
+        ) h ON h.user_id = s.id
         LEFT JOIN (
           SELECT user_id, COUNT(DISTINCT id) AS total_alpha 
           FROM attendances 
           WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(status) IN ('alpha', 'alfa')
           GROUP BY user_id
-        ) a_alpha ON CAST(a_alpha.user_id AS CHAR) = CAST(s.id AS CHAR)
+        ) a_alpha ON a_alpha.user_id = s.id
         LEFT JOIN (
           SELECT user_id, COUNT(DISTINCT id) AS total_izin 
           FROM leave_permits 
           WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(type) = 'izin' AND LOWER(status) = 'approved' 
           GROUP BY user_id
-        ) l_izin ON CAST(l_izin.user_id AS CHAR) = CAST(s.id AS CHAR)
+        ) l_izin ON l_izin.user_id = s.id
         LEFT JOIN (
           SELECT user_id, COUNT(DISTINCT id) AS total_sakit 
           FROM leave_permits 
           WHERE DATE_FORMAT(date, '%Y-%m-%d') BETWEEN ? AND ? AND LOWER(type) = 'sakit' AND LOWER(status) = 'approved' 
           GROUP BY user_id
-        ) l_sakit ON CAST(l_sakit.user_id AS CHAR) = CAST(s.id AS CHAR)
-        WHERE s.class_id = ? AND (s.role = 'student' OR s.role = 'siswa' OR s.role IS NULL)
-        GROUP BY s.id, s.name, s.nis_nip
+        ) l_sakit ON l_sakit.user_id = s.id
+        WHERE s.class_id = ? AND s.role IN ('student', 'siswa')
         ORDER BY s.name ASC
       `;
 

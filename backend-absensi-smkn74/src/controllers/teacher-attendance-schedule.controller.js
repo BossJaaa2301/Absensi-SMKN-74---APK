@@ -1,3 +1,4 @@
+// controllers/teacherScheduleController.js
 const db = require('../config/database');
 
 const ALLOWED_DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
@@ -57,8 +58,8 @@ const ensureNoConflict = async (schedule, excludedId = null) => {
     schedule.jamKe,
     schedule.classId,
     schedule.teacherId,
-    schedule.endTime,
-    schedule.startTime,
+    schedule.startTime, 
+    schedule.endTime,   
   ];
   let excludeSql = '';
   if (excludedId !== null) {
@@ -67,7 +68,7 @@ const ensureNoConflict = async (schedule, excludedId = null) => {
   }
 
   const [overlaps] = await db.query(
-    `SELECT id FROM kbm
+    `SELECT id FROM teacher_schedules
      WHERE day = ?
        AND (
          (class_id = ? AND jam_ke = ?)
@@ -82,6 +83,7 @@ const ensureNoConflict = async (schedule, excludedId = null) => {
   return overlaps.length > 0;
 };
 
+// 1. Ambil Semua Jadwal (Untuk Admin)
 const getTeacherAttendanceSchedules = async (req, res) => {
   try {
     const [rows] = await db.query(`
@@ -90,10 +92,9 @@ const getTeacherAttendanceSchedules = async (req, res) => {
              k.subject_name, k.jam_ke, k.day,
              TIME_FORMAT(k.start_time, '%H:%i') AS start_time,
              TIME_FORMAT(k.end_time, '%H:%i') AS end_time
-      FROM kbm k
+      FROM teacher_schedules k
       INNER JOIN classes c ON c.id = k.class_id
       INNER JOIN users u ON u.id = k.teacher_id
-      WHERE k.teacher_id IS NOT NULL
       ORDER BY FIELD(k.day, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'),
                k.start_time ASC, c.name ASC
     `);
@@ -104,6 +105,43 @@ const getTeacherAttendanceSchedules = async (req, res) => {
   }
 };
 
+// 2. Ambil Jadwal Berdasarkan ID Guru Tertentu (Untuk Dashboard Guru / Flutter)
+// Dilengkapi LEFT JOIN ke teacher_subject_attendances agar status absen hari ini ikut terkirim
+const getTeacherSchedulesByTeacherId = async (req, res) => {
+  try {
+    const teacherId = parsePositiveId(req.params.teacherId);
+    if (!teacherId) {
+      return res.status(400).json({ success: false, message: 'ID guru tidak valid.' });
+    }
+
+    const [rows] = await db.query(`
+      SELECT k.id, k.class_id, c.name AS class_name, k.teacher_id,
+             u.name AS teacher_name, k.subject_name, k.jam_ke, k.day,
+             TIME_FORMAT(k.start_time, '%H:%i') AS start_time,
+             TIME_FORMAT(k.end_time, '%H:%i') AS end_time,
+             CASE 
+               WHEN tsa.id IS NOT NULL THEN TRUE 
+               ELSE FALSE 
+             END AS is_attended,
+             tsa.check_in_time AS attendance_time
+      FROM teacher_schedules k
+      INNER JOIN classes c ON c.id = k.class_id
+      INNER JOIN users u ON u.id = k.teacher_id
+      LEFT JOIN teacher_subject_attendances tsa 
+        ON tsa.kbm_id = k.id AND tsa.date = CURRENT_DATE()
+      WHERE k.teacher_id = ?
+      ORDER BY FIELD(k.day, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'),
+               k.start_time ASC
+    `, [teacherId]);
+
+    return res.status(200).json({ success: true, count: rows.length, data: rows });
+  } catch (error) {
+    console.error('Gagal mengambil jadwal guru:', error);
+    return res.status(500).json({ success: false, message: 'Gagal memuat jadwal guru.' });
+  }
+};
+
+// 3. Tambah Jadwal Baru (Admin CRUD)
 const createTeacherAttendanceSchedule = async (req, res) => {
   try {
     const validated = validateSchedule(req.body || {});
@@ -126,10 +164,16 @@ const createTeacherAttendanceSchedule = async (req, res) => {
       });
     }
 
-    const academicYear =
-      String(req.body.academic_year || '2026/2027').trim() || '2026/2027';
+    // Perbaikan otomatisasi Tahun Akademik (syntax error string dibersihkan)
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    const academicYear = currentMonth >= 7 
+      ? `${currentYear}/${currentYear + 1}` 
+      : `${currentYear - 1}/${currentYear}`;
+
     const [result] = await db.query(
-      `INSERT INTO kbm
+      `INSERT INTO teacher_schedules
          (class_id, teacher_id, subject_name, subject_code, jam_ke, day, start_time, end_time, academic_year)
        VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
       [
@@ -145,15 +189,16 @@ const createTeacherAttendanceSchedule = async (req, res) => {
     );
     return res.status(201).json({
       success: true,
-      message: 'Jadwal absen guru berhasil ditambahkan.',
-      data: { id: result.insertId },
+      message: `Jadwal absen guru berhasil ditambahkan (TA: ${academicYear}).`,
+      data: { id: result.insertId, academic_year: academicYear },
     });
   } catch (error) {
     console.error('Gagal menambahkan jadwal absen guru:', error);
-    return res.status(500).json({ success: false, message: 'Gagal menambahkan jadwal absen guru.' });
+    return res.status(500).json({ success: false, message: `Gagal menambahkan jadwal absen guru: ${error.message}` });
   }
 };
 
+// 4. Perbarui Jadwal (Admin CRUD)
 const updateTeacherAttendanceSchedule = async (req, res) => {
   try {
     const id = parsePositiveId(req.params.id);
@@ -166,7 +211,7 @@ const updateTeacherAttendanceSchedule = async (req, res) => {
     const schedule = validated.data;
 
     const [existingRows] = await db.query(
-      'SELECT id FROM kbm WHERE id = ? AND teacher_id IS NOT NULL',
+      'SELECT id FROM teacher_schedules WHERE id = ?',
       [id]
     );
     if (!existingRows.length) {
@@ -188,7 +233,7 @@ const updateTeacherAttendanceSchedule = async (req, res) => {
     }
 
     await db.query(
-      `UPDATE kbm
+      `UPDATE teacher_schedules
        SET class_id = ?, teacher_id = ?, subject_name = ?, jam_ke = ?,
            day = ?, start_time = ?, end_time = ?
        WHERE id = ?`,
@@ -210,13 +255,14 @@ const updateTeacherAttendanceSchedule = async (req, res) => {
   }
 };
 
+// 5. Hapus Jadwal (Admin CRUD)
 const deleteTeacherAttendanceSchedule = async (req, res) => {
   try {
     const id = parsePositiveId(req.params.id);
     if (!id) return res.status(400).json({ success: false, message: 'ID jadwal tidak valid.' });
 
     const [existingRows] = await db.query(
-      'SELECT id FROM kbm WHERE id = ? AND teacher_id IS NOT NULL',
+      'SELECT id FROM teacher_schedules WHERE id = ?',
       [id]
     );
     if (!existingRows.length) {
@@ -234,7 +280,7 @@ const deleteTeacherAttendanceSchedule = async (req, res) => {
       });
     }
 
-    await db.query('DELETE FROM kbm WHERE id = ?', [id]);
+    await db.query('DELETE FROM teacher_schedules WHERE id = ?', [id]);
     return res.status(200).json({ success: true, message: 'Jadwal absen guru berhasil dihapus.' });
   } catch (error) {
     console.error('Gagal menghapus jadwal absen guru:', error);
@@ -244,6 +290,7 @@ const deleteTeacherAttendanceSchedule = async (req, res) => {
 
 module.exports = {
   getTeacherAttendanceSchedules,
+  getTeacherSchedulesByTeacherId,
   createTeacherAttendanceSchedule,
   updateTeacherAttendanceSchedule,
   deleteTeacherAttendanceSchedule,

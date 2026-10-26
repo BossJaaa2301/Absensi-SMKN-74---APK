@@ -1,4 +1,4 @@
-// (Fungsi: Logika Login, Ganti Password, Lupa Password, & Picket Monitoring - Multi-Role & Secure Edition)
+// (Fungsi: Logika Login, Ganti Password, Lupa Password, & Picket Monitoring - Fixed)
 
 const db = require('../config/database');
 const bcrypt = require('bcrypt');
@@ -184,7 +184,7 @@ const forgotPassword = async (req, res) => {
   }
 };
 
-// ─── TAMBAHAN FUNGSI: PICKET DAILY MONITORING (Murni dari Database Tanpa Otomatis Alpha) ───
+// ─── FUNGSI PICKET DAILY MONITORING (Fixed & Synced) ───
 const getPicketDailyMonitoring = async (req, res) => {
   try {
     const selectedDate = req.query.date || req.params.date;
@@ -193,11 +193,11 @@ const getPicketDailyMonitoring = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Parameter tanggal wajib disertakan.' });
     }
 
-    // 1. Statistik Hadir & Alpha Murni dari baris tabel attendances
+    // 1. Statistik Ringkasan Kehadiran Harian
     const [summaryRows] = await db.query(`
       SELECT 
-        SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END) AS hadir,
-        SUM(CASE WHEN status = 'alpha' THEN 1 ELSE 0 END) AS alpha
+        SUM(CASE WHEN LOWER(status) = 'hadir' THEN 1 ELSE 0 END) AS hadir,
+        SUM(CASE WHEN LOWER(status) IN ('alpha', 'alfa') THEN 1 ELSE 0 END) AS alfa
       FROM attendances
       WHERE DATE(date) = ?
     `, [selectedDate]);
@@ -205,28 +205,45 @@ const getPicketDailyMonitoring = async (req, res) => {
     // 2. Statistik Izin & Sakit yang disetujui berdasarkan tanggal pilihan
     const [leaveSummaryRows] = await db.query(`
       SELECT 
-        SUM(CASE WHEN type = 'izin' THEN 1 ELSE 0 END) AS izin,
-        SUM(CASE WHEN type = 'sakit' THEN 1 ELSE 0 END) AS sakit
+        SUM(CASE WHEN LOWER(type) = 'izin' THEN 1 ELSE 0 END) AS izin,
+        SUM(CASE WHEN LOWER(type) = 'sakit' THEN 1 ELSE 0 END) AS sakit
       FROM leave_permits
-      WHERE DATE(date) = ? AND status = 'approved'
+      WHERE DATE(date) = ? AND LOWER(status) = 'approved'
     `, [selectedDate]);
 
-    // 3. List Detail Kehadiran Siswa
+    // 3. List Detail Kehadiran Seluruh Siswa Berdasarkan Tabel Students (Termasuk class_name)
     const [attendanceList] = await db.query(`
-      SELECT a.*, u.name AS student_name, u.nis_nip, c.name AS class_name
-      FROM attendances a
-      JOIN users u ON a.user_id = u.id
-      LEFT JOIN classes c ON u.class_id = c.id
-      WHERE DATE(a.date) = ?
-      ORDER BY a.created_at DESC
-    `, [selectedDate]);
+      SELECT 
+        s.id AS student_id,
+        s.name AS student_name,
+        COALESCE(s.nis, u.nis_nip, '-') AS nis_nip,
+        COALESCE(c.name, '-') AS class_name,
+        CASE 
+          WHEN LOWER(a.status) IN ('alpha', 'alfa') THEN 'alfa'
+          ELSE COALESCE(a.status, 'belum absen')
+        END AS status,
+        COALESCE(a.date, ?) AS date,
+        COALESCE(a.check_in_time, '-') AS check_in_time,
+        COALESCE(a.check_out_time, '-') AS check_out_time,
+        COALESCE(a.notes, '-') AS notes
+      FROM students s
+      LEFT JOIN classes c ON s.class_id = c.id
+      LEFT JOIN users u ON TRIM(u.nis_nip) = TRIM(s.nis)
+      LEFT JOIN attendances a ON (a.user_id = s.id OR a.user_id = u.id) AND DATE(a.date) = ?
+      ORDER BY c.name ASC, s.name ASC
+    `, [selectedDate, selectedDate]);
 
     // 4. List Pengajuan Izin / Sakit (Leave Permits)
     const [leavesList] = await db.query(`
-      SELECT lp.*, u.name AS student_name, u.nis_nip, c.name AS class_name
+      SELECT 
+        lp.*, 
+        COALESCE(u.name, s.name) AS student_name, 
+        COALESCE(u.nis_nip, s.nis, '-') AS nis_nip, 
+        COALESCE(c.name, '-') AS class_name
       FROM leave_permits lp
-      JOIN users u ON lp.user_id = u.id
-      LEFT JOIN classes c ON u.class_id = c.id
+      LEFT JOIN users u ON lp.user_id = u.id
+      LEFT JOIN students s ON s.id = lp.user_id OR s.nis = u.nis_nip
+      LEFT JOIN classes c ON s.class_id = c.id
       WHERE DATE(lp.date) = ?
       ORDER BY lp.created_at DESC
     `, [selectedDate]);
@@ -237,7 +254,7 @@ const getPicketDailyMonitoring = async (req, res) => {
         hadir: parseInt(summaryRows[0]?.hadir || 0, 10),
         izin: parseInt(leaveSummaryRows[0]?.izin || 0, 10),
         sakit: parseInt(leaveSummaryRows[0]?.sakit || 0, 10),
-        alpha: parseInt(summaryRows[0]?.alpha || 0, 10),
+        alfa: parseInt(summaryRows[0]?.alfa || 0, 10),
       },
       attendance_list: attendanceList,
       leaves_list: leavesList,
