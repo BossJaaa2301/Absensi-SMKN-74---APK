@@ -149,9 +149,25 @@ class AttendanceApiService {
           final attendanceList = root['attendance_list'];
           final leavesList = root['leaves_list'];
 
+          // Normalisasi status 'alpha' menjadi 'alfa' agar terbaca pada Card Statistik & Tabel Guru Piket
+          List<dynamic> normalizedAttendance = [];
+          if (attendanceList is List) {
+            normalizedAttendance = attendanceList.map((item) {
+              if (item is Map<String, dynamic>) {
+                final Map<String, dynamic> newItem = Map.from(item);
+                final String status = (newItem['status'] ?? '').toString().toLowerCase().trim();
+                if (status == 'alpha') {
+                  newItem['status'] = 'alfa';
+                }
+                return newItem;
+              }
+              return item;
+            }).toList();
+          }
+
           return {
             'summary': summary is Map ? Map<String, dynamic>.from(summary) : {},
-            'attendance_list': attendanceList is List ? attendanceList : const [],
+            'attendance_list': normalizedAttendance,
             'leaves_list': leavesList is List ? leavesList : const [],
           };
         }

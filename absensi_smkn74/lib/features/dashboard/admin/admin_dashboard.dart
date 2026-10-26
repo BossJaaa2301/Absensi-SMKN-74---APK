@@ -9,6 +9,7 @@ import 'admin_add_student_screen.dart'; // <-- Halaman Tambah Siswa & QR Code
 import 'manage_classes_screen.dart'; // <-- Mengganti student_list_screen menjadi halaman Kelola Card Box Kelas
 import 'admin_student_qr_screen.dart'; // <-- Halaman Cetak & Kelola Seluruh QR Siswa per Kelas
 import 'admin_add_teacher_screen.dart'; // <-- Halaman Tambah Guru
+import 'admin_teacher_screen.dart'; // <-- Halaman Kelola Data Guru (List, Edit, Delete)
 
 class AdminDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -157,6 +158,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => const AdminAddTeacherScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.badge_rounded,
+                color: Colors.indigo,
+              ),
+              title: const Text('Kelola Data Guru'),
+              subtitle: const Text('Daftar, edit & hapus data guru'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AdminTeacherScreen(),
                   ),
                 );
               },
@@ -532,7 +550,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               );
                             },
                           ),
-                          const SizedBox(width: 75), // Spacer simetris 3 kolom
+                          _MenuBoxItem(
+                            title: 'Kelola Guru',
+                            icon: Icons.badge_rounded,
+                            color: Colors.indigo,
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AdminTeacherScreen(),
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ],

@@ -84,6 +84,12 @@ class ApiService {
     );
   }
 
+  Future<List<Map<String, dynamic>>> getTeacherSchedulesByTeacherId(
+    String teacherId,
+  ) {
+    return _teacherApiService.getTeacherSchedulesByTeacherId(teacherId);
+  }
+
   Future<Map<String, dynamic>> getAdminStats() {
     return _adminApiService.getAdminStats();
   }
@@ -133,6 +139,17 @@ class ApiService {
 
   Future<bool> addTeacher(Map<String, dynamic> teacherData) {
     return _adminApiService.addTeacher(teacherData);
+  }
+
+  Future<bool> updateTeacher(
+    dynamic teacherId,
+    Map<String, dynamic> teacherData,
+  ) {
+    return _adminApiService.updateTeacher(teacherId, teacherData);
+  }
+
+  Future<bool> deleteTeacher(dynamic teacherId) {
+    return _adminApiService.deleteTeacher(teacherId);
   }
 
   Future<List<dynamic>> getAllTeachers() {

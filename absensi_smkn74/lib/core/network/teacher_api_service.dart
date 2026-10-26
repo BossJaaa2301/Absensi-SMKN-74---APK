@@ -5,6 +5,19 @@ import 'dio_client.dart'; // Sesuaikan dengan konfigurasi Dio client Anda
 class TeacherApiService {
   final DioClient _dioClient = DioClient(); // Sesuaikan dengan cara instisiasi Dio di project Anda
 
+  Future<List<Map<String, dynamic>>> getTeacherSchedulesByTeacherId(
+    String teacherId,
+  ) async {
+    final response = await _dioClient.dio.get(
+      '/teacher/schedules/$teacherId',
+    );
+    final responseData = response.data;
+    if (responseData is Map && responseData['data'] is List) {
+      return List<Map<String, dynamic>>.from(responseData['data']);
+    }
+    throw const FormatException('Respons jadwal guru tidak valid.');
+  }
+
   // Mengambil statistik dashboard guru
   Future<Response> getTeacherDashboardStats() async {
     return await _dioClient.dio.get('/teacher/dashboard-stats');

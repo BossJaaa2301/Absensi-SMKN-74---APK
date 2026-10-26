@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_service.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/admin_qr_print_helper.dart';
 
 class AdminStudentQrScreen extends StatefulWidget {
@@ -53,19 +57,19 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
           _classList = classes;
           _isLoadingClasses = false;
 
-          // Jika ada initialClassId dari layar sebelumnya
           if (widget.initialClassId != null && widget.initialClassId! > 0) {
             _selectedClassId = widget.initialClassId!;
             _selectedClassName = widget.initialClassName ??
                 _findClassName(widget.initialClassId!) ??
                 'Kelas';
           } else {
-            // Default ke Semua Kelas (0) agar semua siswa langsung tampil
             _selectedClassId = 0;
             _selectedClassName = 'Semua Kelas';
           }
         });
-        _fetchStudents();
+
+        // Memanggil fetch students setelah kelas berhasil dimuat
+        await _fetchStudents();
       }
     } catch (e) {
       if (mounted) {
@@ -87,35 +91,72 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
     return null;
   }
 
-  // 2. Ambil Daftar Siswa (classId = 0 berarti SEMUA KELAS)
+  // 2. Ambil Daftar Siswa Langsung dari Endpoint Admin QR (/api/admin/students-qr)
   Future<void> _fetchStudents() async {
     setState(() {
       _isLoadingStudents = true;
     });
 
     try {
-      final students = await _apiService.getStudentsByClass(_selectedClassId);
-      if (mounted) {
-        // Urutkan siswa A-Z berdasarkan nama
-        students.sort((a, b) {
-          final nameA = (a['name'] ?? '').toString().toLowerCase();
-          final nameB = (b['name'] ?? '').toString().toLowerCase();
-          return nameA.compareTo(nameB);
-        });
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token') ?? '';
+      final baseUrl = AppConstants.baseUrl;
 
+      final url = Uri.parse('$baseUrl/admin/students-qr');
+      debugPrint('Fetching students from: $url');
+
+      final response = await http.get(
+        url,
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+        },
+      );
+
+      debugPrint('Response Status: ${response.statusCode}');
+      debugPrint('Response Body: ${response.body}');
+
+      List<dynamic> allStudents = [];
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['success'] == true) {
+          allStudents = decoded['data'] ?? [];
+        } else if (decoded is List) {
+          allStudents = decoded;
+        }
+      }
+
+      // Filter berdasarkan kelas jika _selectedClassId > 0
+      List<dynamic> targetStudents = allStudents;
+      if (_selectedClassId > 0) {
+        targetStudents = allStudents.where((s) {
+          final cId = int.tryParse(s['class_id']?.toString() ?? '0') ?? 0;
+          return cId == _selectedClassId;
+        }).toList();
+      }
+
+      // Urutkan siswa A-Z berdasarkan nama
+      targetStudents.sort((a, b) {
+        final nameA = (a['name'] ?? '').toString().toLowerCase();
+        final nameB = (b['name'] ?? '').toString().toLowerCase();
+        return nameA.compareTo(nameB);
+      });
+
+      if (mounted) {
         setState(() {
-          _studentList = students;
+          _studentList = targetStudents;
+          _filteredStudentList = targetStudents;
           _isLoadingStudents = false;
         });
-
-        // Trigger ulang filter pencarian yang mungkin sedang diketik
         _onSearchChanged();
       }
     } catch (e) {
+      debugPrint('Error fetching students: $e');
       if (mounted) {
         setState(() => _isLoadingStudents = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memuat data siswa: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('Gagal memuat data QR siswa: $e'), backgroundColor: Colors.red),
         );
       }
     }
@@ -190,7 +231,7 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
     }
   }
 
-  // 6. POPUP PREVIEW KARTU QR BESAR
+  // 6. POPUP PREVIEW KARTU QR BESAR (DIAMANKAN DENGAN SINGLECHILDSCROLLVIEW)
   void _showStudentQrModal(Map<String, dynamic> student) {
     final sName = student['name']?.toString() ?? 'Siswa';
     final sNis = student['nis']?.toString() ?? student['nis_nip']?.toString() ?? '-';
@@ -212,74 +253,75 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           contentPadding: const EdgeInsets.all(20),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Header Modal
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.school_rounded, color: Color(0xFF1E3A8A), size: 24),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'SMKN 74 JAKARTA',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1E3A8A),
-                      letterSpacing: 0.5,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.school_rounded, color: Color(0xFF1E3A8A), size: 24),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'SMKN 74 JAKARTA',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1E3A8A),
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.grey.shade300),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: QrImageView(
+                      data: qrData,
+                      version: QrVersions.auto,
+                      size: 210.0,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    sName,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('NIS: $sNis', style: const TextStyle(fontSize: 13, color: Colors.blueGrey)),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E3A8A).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      sClassName,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              const Divider(height: 1),
-              const SizedBox(height: 16),
-
-              // Gambar QR Code Besar
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade300),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: QrImageView(
-                  data: qrData,
-                  version: QrVersions.auto,
-                  size: 210.0,
-                  backgroundColor: Colors.white,
-                ),
-              ),
-
-              const SizedBox(height: 16),
-              Text(
-                sName,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-              ),
-              const SizedBox(height: 4),
-              Text('NIS: $sNis', style: const TextStyle(fontSize: 13, color: Colors.blueGrey)),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E3A8A).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  sClassName,
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
-                ),
-              ),
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -324,13 +366,11 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                // Panel Pemilihan Kelas & Pencarian
                 Container(
                   padding: const EdgeInsets.all(16),
                   color: Colors.white,
                   child: Column(
                     children: [
-                      // Dropdown Pilih Kelas
                       InputDecorator(
                         decoration: InputDecoration(
                           labelText: 'Filter Kelas',
@@ -376,8 +416,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-
-                      // Baris Pencarian & Tombol Cetak Kelas
                       Row(
                         children: [
                           Expanded(
@@ -401,7 +439,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          // Tombol Cetak Seluruh Siswa di Kelas yang Dipilih
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF1E3A8A),
@@ -420,8 +457,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                     ],
                   ),
                 ),
-
-                // Info Baris Jumlah Siswa
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   color: Colors.blue.withValues(alpha: 0.05),
@@ -446,8 +481,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                   ),
                 ),
                 const Divider(height: 1),
-
-                // Grid / List Kartu QR Siswa
                 Expanded(
                   child: _isLoadingStudents
                       ? const Center(child: CircularProgressIndicator())
@@ -486,7 +519,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                             )
                           : LayoutBuilder(
                               builder: (context, constraints) {
-                                // Tampilan responsif
                                 final isWide = constraints.maxWidth >= 600;
                                 final crossAxisCount = isWide ? 2 : 1;
 
@@ -512,7 +544,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
     );
   }
 
-  // WIDGET KARTU QR CODE SISWA DENGAN OPSI CETAK PER SISWA
   Widget _buildStudentQrCard(Map<String, dynamic> student) {
     final sName = student['name']?.toString() ?? 'Siswa';
     final sNis = student['nis']?.toString() ?? student['nis_nip']?.toString() ?? '-';
@@ -539,7 +570,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Gambar QR Code Siswa
               Container(
                 width: 110,
                 height: 110,
@@ -563,16 +593,12 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                   backgroundColor: Colors.white,
                 ),
               ),
-
               const SizedBox(width: 14),
-
-              // Informasi & Tombol Cetak Per Siswa
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    // Badge Kelas
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
@@ -589,8 +615,6 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-
-                    // Nama Siswa
                     Text(
                       sName,
                       maxLines: 2,
@@ -602,15 +626,11 @@ class _AdminStudentQrScreenState extends State<AdminStudentQrScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-
-                    // NIS
                     Text(
                       'NIS: $sNis',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                     ),
                     const SizedBox(height: 10),
-
-                    // OPSI CETAK QR CODE PER SISWA (TOMBOL RESMI)
                     SizedBox(
                       height: 36,
                       child: ElevatedButton.icon(

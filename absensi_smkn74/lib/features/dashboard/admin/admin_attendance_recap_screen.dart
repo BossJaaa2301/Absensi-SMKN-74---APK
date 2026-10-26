@@ -329,10 +329,10 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
           alfa++;
         }
       } else {
-        hadir += (item['total_hadir'] as num? ?? item['hadir'] as num? ?? 0).toInt();
-        izin += (item['total_izin'] as num? ?? item['izin'] as num? ?? 0).toInt();
-        sakit += (item['total_sakit'] as num? ?? item['sakit'] as num? ?? 0).toInt();
-        alfa += (item['total_alpha'] as num? ?? item['total_alfa'] as num? ?? item['alfa'] as num? ?? 0).toInt();
+        hadir += int.tryParse((item['total_hadir'] ?? item['hadir'] ?? 0).toString()) ?? 0;
+        izin += int.tryParse((item['total_izin'] ?? item['izin'] ?? 0).toString()) ?? 0;
+        sakit += int.tryParse((item['total_sakit'] ?? item['sakit'] ?? 0).toString()) ?? 0;
+        alfa += int.tryParse((item['total_alpha'] ?? item['total_alfa'] ?? item['alfa'] ?? 0).toString()) ?? 0;
       }
     }
     return {'hadir': hadir, 'izin': izin, 'sakit': sakit, 'alfa': alfa};
@@ -627,10 +627,11 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
                                   );
                                 } else {
                                   // ─── KARTU MINGGUAN & BULANAN ──────────────
-                                  final hadir = (student['total_hadir'] as num? ?? student['hadir'] as num? ?? 0).toInt();
-                                  final izin = (student['total_izin'] as num? ?? student['izin'] as num? ?? 0).toInt();
-                                  final sakit = (student['total_sakit'] as num? ?? student['sakit'] as num? ?? 0).toInt();
-                                  final alfa = (student['total_alpha'] as num? ?? student['total_alfa'] as num? ?? student['alfa'] as num? ?? 0).toInt();
+                                  final hadir = int.tryParse((student['total_hadir'] ?? student['hadir'] ?? 0).toString()) ?? 0;
+                                  final izin = int.tryParse((student['total_izin'] ?? student['izin'] ?? 0).toString()) ?? 0;
+                                  final sakit = int.tryParse((student['total_sakit'] ?? student['sakit'] ?? 0).toString()) ?? 0;
+                                  final alfa = int.tryParse((student['total_alpha'] ?? student['total_alfa'] ?? student['alfa'] ?? 0).toString()) ?? 0;
+                                  
                                   final studentTotal = hadir + izin + sakit + alfa;
                                   final studentPercent = studentTotal > 0 ? (hadir / studentTotal) : 0.0;
 
@@ -676,63 +677,63 @@ class _AdminAttendanceRecapScreenState extends State<AdminAttendanceRecapScreen>
                                                         : studentPercent >= 0.6
                                                             ? Colors.orange.shade50
                                                             : Colors.red.shade50,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(
-                                                    color: studentPercent >= 0.8
-                                                        ? Colors.green.shade300
-                                                        : studentPercent >= 0.6
-                                                            ? Colors.orange.shade300
-                                                            : Colors.red.shade300,
+                                                    borderRadius: BorderRadius.circular(8),
+                                                    border: Border.all(
+                                                      color: studentPercent >= 0.8
+                                                          ? Colors.green.shade300
+                                                          : studentPercent >= 0.6
+                                                              ? Colors.orange.shade300
+                                                              : Colors.red.shade300,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '${(studentPercent * 100).toInt()}%',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: studentPercent >= 0.8
+                                                          ? Colors.green.shade800
+                                                          : studentPercent >= 0.6
+                                                              ? Colors.orange.shade800
+                                                              : Colors.red.shade800,
+                                                    ),
                                                   ),
                                                 ),
-                                                child: Text(
-                                                  '${(studentPercent * 100).toInt()}%',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: studentPercent >= 0.8
-                                                        ? Colors.green.shade800
-                                                        : studentPercent >= 0.6
-                                                            ? Colors.orange.shade800
-                                                            : Colors.red.shade800,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 10),
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(4),
-                                            child: LinearProgressIndicator(
-                                              value: studentPercent,
-                                              backgroundColor: Colors.grey.shade200,
-                                              valueColor: AlwaysStoppedAnimation<Color>(
-                                                studentPercent >= 0.8
-                                                    ? const Color(0xFF16A34A)
-                                                    : studentPercent >= 0.6
-                                                        ? const Color(0xFFD97706)
-                                                        : const Color(0xFFDC2626),
-                                              ),
-                                              minHeight: 5,
+                                              ],
                                             ),
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                                            children: [
-                                              _buildBadgeItem('Hadir', '$hadir', const Color(0xFF16A34A)),
-                                              _buildBadgeItem('Izin', '$izin', const Color(0xFF2563EB)),
-                                              _buildBadgeItem('Sakit', '$sakit', const Color(0xFFD97706)),
-                                              _buildBadgeItem('Alfa', '$alfa', const Color(0xFFDC2626)),
-                                            ],
-                                          ),
-                                        ],
+                                            const SizedBox(height: 10),
+                                            ClipRRect(
+                                              borderRadius: BorderRadius.circular(4),
+                                              child: LinearProgressIndicator(
+                                                value: studentPercent,
+                                                backgroundColor: Colors.grey.shade200,
+                                                valueColor: AlwaysStoppedAnimation<Color>(
+                                                  studentPercent >= 0.8
+                                                      ? const Color(0xFF16A34A)
+                                                      : studentPercent >= 0.6
+                                                          ? const Color(0xFFD97706)
+                                                          : const Color(0xFFDC2626),
+                                                ),
+                                                minHeight: 5,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                              children: [
+                                                _buildBadgeItem('Hadir', '$hadir', const Color(0xFF16A34A)),
+                                                _buildBadgeItem('Izin', '$izin', const Color(0xFF2563EB)),
+                                                _buildBadgeItem('Sakit', '$sakit', const Color(0xFFD97706)),
+                                                _buildBadgeItem('Alfa', '$alfa', const Color(0xFFDC2626)),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }
-                            },
+                                  );
+                                }
+                              },
                             ),
                 ),
               ],

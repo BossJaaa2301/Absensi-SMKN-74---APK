@@ -173,6 +173,35 @@ class AdminApiService {
     }
   }
 
+  Future<bool> updateTeacher(
+    dynamic teacherId,
+    Map<String, dynamic> teacherData,
+  ) async {
+    try {
+      final response = await _dio.put(
+        '/admin/teachers/$teacherId',
+        data: teacherData,
+      );
+      return response.statusCode == 200 ||
+          response.statusCode == 201 ||
+          (response.data is Map && response.data['success'] == true);
+    } on DioException catch (e) {
+      debugPrint('Gagal memperbarui data guru: ${e.message}');
+      return false;
+    }
+  }
+
+  Future<bool> deleteTeacher(dynamic teacherId) async {
+    try {
+      final response = await _dio.delete('/admin/teachers/$teacherId');
+      return response.statusCode == 200 ||
+          (response.data is Map && response.data['success'] == true);
+    } on DioException catch (e) {
+      debugPrint('Gagal menghapus data guru: ${e.message}');
+      return false;
+    }
+  }
+
   Future<List<dynamic>> getAllTeachers() async {
     try {
       final response = await _dio.get('/admin/teachers');
@@ -188,7 +217,7 @@ class AdminApiService {
     }
   }
 
-  // Peningkatan parsing JSON untuk mendukung format list langsung, data->data, maupun pagination Laravel
+  // 🚀 Diarahkan ke endpoint jadwal absen guru
   Future<List<dynamic>> getTeacherAttendanceSchedules() async {
     try {
       final response = await _dio.get('/admin/teacher-attendance-schedules');
@@ -196,15 +225,12 @@ class AdminApiService {
       
       if (response.statusCode == 200 && data != null) {
         if (data is Map) {
-          // Tangani format paginasi Laravel (data -> data -> List)
           if (data['data'] is Map && data['data']['data'] is List) {
             return data['data']['data'] as List<dynamic>;
           }
-          // Tangani format standar (data -> List)
           if (data['data'] is List) {
             return data['data'] as List<dynamic>;
           } 
-          // Tangani format result -> List
           if (data['result'] is List) {
             return data['result'] as List<dynamic>;
           }
@@ -245,11 +271,14 @@ class AdminApiService {
       }
       return true;
     } on DioException catch (e) {
-      debugPrint('Gagal menyimpan jadwal absen guru: ${e.message}');
-      return false;
+      final message = e.response?.data is Map
+          ? e.response?.data['message']?.toString()
+          : null;
+      throw StateError(message ?? 'Gagal menyimpan jadwal absen guru.');
     }
   }
 
+  // 🛠️ DIPERBAIKI: Menangkap error DioException (termasuk status 409) dan melempar pesan agar loading berhenti
   Future<bool> deleteTeacherAttendanceSchedule(dynamic scheduleId) async {
     try {
       final response = await _dio.delete(
@@ -267,8 +296,11 @@ class AdminApiService {
       }
       return true;
     } on DioException catch (e) {
-      debugPrint('Gagal menghapus jadwal absen guru: ${e.message}');
-      return false;
+      // Ambil pesan dari respons backend (misalnya: "Jadwal tidak dapat dihapus karena sudah memiliki riwayat absensi.")
+      final message = e.response?.data is Map
+          ? e.response?.data['message']?.toString()
+          : null;
+      throw StateError(message ?? 'Gagal menghapus jadwal absen guru.');
     }
   }
 }

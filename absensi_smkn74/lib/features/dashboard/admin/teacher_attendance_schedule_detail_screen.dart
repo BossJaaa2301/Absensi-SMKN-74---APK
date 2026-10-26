@@ -34,15 +34,12 @@ class _TeacherAttendanceScheduleDetailScreenState
   Future<void> _fetchTeacherSchedules() async {
     setState(() => _isLoading = true);
     try {
-      final schedules = await _apiService.getTeacherAttendanceSchedules();
-      final response = schedules.where((schedule) {
-        final teacherId = (schedule['teacher_id'] ?? schedule['guru_id'])
-            .toString();
-        return teacherId == widget.teacherId;
-      }).toList();
+      final schedules = await _apiService.getTeacherSchedulesByTeacherId(
+        widget.teacherId,
+      );
       if (mounted) {
         setState(() {
-          _allSchedules = response;
+          _allSchedules = schedules;
           _isLoading = false;
         });
       }
@@ -245,12 +242,26 @@ class _TeacherAttendanceScheduleDetailScreenState
                                 schedule['jam_selesai'] ??
                                 '';
 
+                            // Cek status kehadiran jika tersedia pada data guru
+                            final bool isAttended =
+                                schedule['is_attended'] == true ||
+                                schedule['is_attended'] == 1 ||
+                                schedule['is_attended'] == '1';
+
                             return Container(
                               margin: const EdgeInsets.only(bottom: 12),
                               padding: const EdgeInsets.all(16),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: isAttended
+                                      ? const Color(
+                                          0xFF16A34A,
+                                        ).withValues(alpha: 0.35)
+                                      : Colors.transparent,
+                                  width: 1.5,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.03),
@@ -262,17 +273,46 @@ class _TeacherAttendanceScheduleDetailScreenState
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    subjectName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                      color: Color(0xFF0F172A),
-                                    ),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          subjectName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ),
+                                      if (isAttended)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFDCFCE7),
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'Sudah Absen',
+                                            style: TextStyle(
+                                              color: Color(0xFF16A34A),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    '$className • Jam Ke-$jamKe',
+                                    '$className - $jamKe',
                                     style: const TextStyle(
                                       color: Colors.grey,
                                       fontSize: 13,

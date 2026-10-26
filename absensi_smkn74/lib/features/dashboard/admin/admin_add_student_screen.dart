@@ -15,6 +15,7 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
 
   bool _isLoadingClasses = true;
   bool _isSubmitting = false;
+  bool _isPasswordVisible = false; // Status untuk hide/show password
   List<dynamic> _classList = [];
 
   // Controllers (Field email sudah dihapus)
@@ -181,12 +182,24 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
           const SizedBox(height: 12),
           TextFormField(
             controller: _passwordController,
-            obscureText: true,
+            obscureText: !_isPasswordVisible, // Mengontrol visibilitas teks password
             decoration: InputDecoration(
               labelText: 'Password Akun',
               filled: true,
               fillColor: Colors.white,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              // Menambahkan ikon mata untuk hide/show password
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _isPasswordVisible ? Icons.visibility : Icons.visibility_off,
+                  color: Colors.grey,
+                ),
+                onPressed: () {
+                  setState(() {
+                    _isPasswordVisible = !_isPasswordVisible;
+                  });
+                },
+              ),
             ),
             validator: (v) => v == null || v.length < 6 ? 'Password minimal 6 karakter' : null,
           ),
@@ -272,6 +285,7 @@ class _AdminAddStudentScreenState extends State<AdminAddStudentScreen> {
                 _nameController.clear();
                 _passwordController.clear();
                 _selectedClassId = null;
+                _isPasswordVisible = false; // Reset status visibilitas password kembali tersembunyi
               });
             },
             child: const Text('Tambah Siswa Lainnya', style: TextStyle(color: Colors.white)),

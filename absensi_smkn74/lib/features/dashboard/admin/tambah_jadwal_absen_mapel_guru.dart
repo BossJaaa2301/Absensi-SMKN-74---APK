@@ -22,17 +22,17 @@ class _TambahJadwalAbsenMapelScreenState
   List<dynamic> _listKelas = [];
   List<dynamic> _listGuru = [];
 
-  // Controller & State untuk form
-  dynamic selectedKelasId;
+  // Controller & State untuk form (Disamakan tipenya menjadi String agar aman dengan Dropdown)
+  String? selectedKelasId;
   String? selectedHari;
-  dynamic selectedGuruId;
+  String? selectedGuruId;
   int? selectedJamKe; // Hanya 1 - 8
 
   final TextEditingController _mapelController = TextEditingController();
   final TextEditingController _jamMulaiController = TextEditingController();
   final TextEditingController _jamSelesaiController = TextEditingController();
 
-  // Hari dibatasi hanya Senin sampai Jumat saja (tidak ada Sabtu/Minggu)
+  // Hari dibatasi hanya Senin sampai Jumat saja
   final List<String> listHari = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
 
   // Jam Ke-1 sampai Jam Ke-8 Murni
@@ -44,39 +44,42 @@ class _TambahJadwalAbsenMapelScreenState
     _fetchRealDatabaseData();
   }
 
-  // Mengambil data real kelas dan guru dari API backend Anda
+  // Mengambil data real kelas dan guru dari API backend
   Future<void> _fetchRealDatabaseData() async {
     try {
-      final classesData = await _apiService.getAllClasses();
-      final teachersData = await _apiService.getAllTeachers();
+      final responses = await Future.wait<List<dynamic>>([
+        _apiService.getAllClasses(),
+        _apiService.getAllTeachers(),
+      ]);
 
       if (mounted) {
         setState(() {
-          _listKelas = classesData;
-          _listGuru = teachersData;
+          _listKelas = responses[0];
+          _listGuru = responses[1];
 
           final schedule = widget.scheduleData;
           if (schedule != null) {
             final classId =
-                schedule['class_id']?.toString() ??
-                schedule['kelas_id']?.toString();
+                (schedule['class_id'] ?? schedule['kelas_id'])?.toString();
             final teacherId =
-                schedule['teacher_id']?.toString() ??
-                schedule['guru_id']?.toString();
+                (schedule['teacher_id'] ?? schedule['guru_id'] ?? schedule['user_id'])?.toString();
 
+            // Pastikan pencocokan tipe data konsisten (String)
             selectedKelasId = _listKelas
-                .map((item) => item['id'] ?? item['kelas_id'])
+                .map((item) => (item['id'] ?? item['kelas_id']).toString())
                 .firstWhere(
-                  (id) => id.toString() == classId,
-                  orElse: () => null,
+                  (id) => id == classId,
+                  orElse: () => '',
                 );
+            if (selectedKelasId == '') selectedKelasId = null;
 
             selectedGuruId = _listGuru
-                .map((item) => item['id'] ?? item['user_id'])
+                .map((item) => (item['user_id'] ?? item['id']).toString())
                 .firstWhere(
-                  (id) => id.toString() == teacherId,
-                  orElse: () => null,
+                  (id) => id == teacherId,
+                  orElse: () => '',
                 );
+            if (selectedGuruId == '') selectedGuruId = null;
 
             final day =
                 schedule['day']?.toString() ?? schedule['hari']?.toString();
@@ -123,7 +126,10 @@ class _TambahJadwalAbsenMapelScreenState
       if (mounted) {
         setState(() => _isLoadingData = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memuat data dari database: $e')),
+          SnackBar(
+            content: Text('Gagal memuat data dari database: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -163,6 +169,7 @@ class _TambahJadwalAbsenMapelScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Harap lengkapi semua kolom form secara lengkap!'),
+          backgroundColor: Colors.red,
         ),
       );
       return;
@@ -178,7 +185,6 @@ class _TambahJadwalAbsenMapelScreenState
       return;
     }
 
-    // Validasi ketat tambahan untuk memastikan hari mengajar hanya Senin-Jumat
     if (selectedHari == 'Sabtu' || selectedHari == 'Minggu') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -197,19 +203,24 @@ class _TambahJadwalAbsenMapelScreenState
       final scheduleId =
           widget.scheduleData?['id'] ?? widget.scheduleData?['jadwal_id'];
 
-      final success = await _apiService
-          .saveTeacherAttendanceSchedule(scheduleId, {
-            'class_id': selectedKelasId,
-            'day': selectedHari,
-            'teacher_id': selectedGuruId,
-            'jam_ke': selectedJamKe,
-            'subject_name': _mapelController.text.trim(),
-            'start_time': _jamMulaiController.text,
-            'end_time': _jamSelesaiController.text,
-          });
+      final data = {
+        'class_id': int.tryParse(selectedKelasId.toString()) ?? selectedKelasId,
+        'day': selectedHari,
+        'teacher_id': int.tryParse(selectedGuruId.toString()) ?? selectedGuruId,
+        'jam_ke': selectedJamKe,
+        'subject_name': _mapelController.text.trim(),
+        'start_time': _jamMulaiController.text,
+        'end_time': _jamSelesaiController.text,
+      };
+
+      final success = await _apiService.saveTeacherAttendanceSchedule(
+        scheduleId,
+        data,
+      );
+
+      if (!mounted) return;
 
       if (success) {
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -217,22 +228,30 @@ class _TambahJadwalAbsenMapelScreenState
                   ? 'Jadwal absen guru berhasil ditambahkan.'
                   : 'Jadwal absen guru berhasil diperbarui.',
             ),
+            backgroundColor: Colors.green,
           ),
         );
         Navigator.pop(context, true);
       } else {
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal menyimpan jadwal ke database.')),
+          const SnackBar(
+            content: Text('Gagal menyimpan jadwal (Cek bentrok jadwal).'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Terjadi kesalahan koneksi: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceAll('Bad state: ', '')),
+          backgroundColor: Colors.red,
+        ),
+      );
     } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      if (mounted) {
+        setState(() => _isSubmitting = false); // Mencegah infinite loading
+      }
     }
   }
 
@@ -322,8 +341,8 @@ class _TambahJadwalAbsenMapelScreenState
                         ),
                         const SizedBox(height: 16),
 
-                        // Pilih Kelas (Real dari Database)
-                        DropdownButtonFormField<dynamic>(
+                        // Pilih Kelas (Konsisten menggunakan String ID)
+                        DropdownButtonFormField<String>(
                           decoration: InputDecoration(
                             labelText: 'Pilih Kelas',
                             prefixIcon: const Icon(
@@ -338,19 +357,12 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          initialValue:
-                              _listKelas.any(
-                                (k) =>
-                                    (k['id'] ?? k['kelas_id']) ==
-                                    selectedKelasId,
-                              )
-                              ? selectedKelasId
-                              : null,
+                          value: selectedKelasId,
                           items: _listKelas.map((kelas) {
-                            final id = kelas['id'] ?? kelas['kelas_id'];
+                            final id = (kelas['id'] ?? kelas['kelas_id']).toString();
                             final name =
                                 kelas['name'] ?? kelas['nama_kelas'] ?? '';
-                            return DropdownMenuItem<dynamic>(
+                            return DropdownMenuItem<String>(
                               value: id,
                               child: Text(name.toString()),
                             );
@@ -376,9 +388,7 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          initialValue: listHari.contains(selectedHari)
-                              ? selectedHari
-                              : null,
+                          value: selectedHari,
                           items: listHari.map((hari) {
                             return DropdownMenuItem<String>(
                               value: hari,
@@ -390,8 +400,8 @@ class _TambahJadwalAbsenMapelScreenState
                         ),
                         const SizedBox(height: 16),
 
-                        // Guru Pengajar (Real dari Database)
-                        DropdownButtonFormField<dynamic>(
+                        // Guru Pengajar (Konsisten menggunakan String ID)
+                        DropdownButtonFormField<String>(
                           decoration: InputDecoration(
                             labelText: 'Guru Pengajar (Untuk Absen Mapel)',
                             prefixIcon: const Icon(
@@ -406,17 +416,11 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          initialValue:
-                              _listGuru.any(
-                                (g) =>
-                                    (g['id'] ?? g['user_id']) == selectedGuruId,
-                              )
-                              ? selectedGuruId
-                              : null,
+                          value: selectedGuruId,
                           items: _listGuru.map((guru) {
-                            final id = guru['id'] ?? guru['user_id'];
+                            final id = (guru['user_id'] ?? guru['id']).toString();
                             final name = guru['name'] ?? guru['nama'] ?? '';
-                            return DropdownMenuItem<dynamic>(
+                            return DropdownMenuItem<String>(
                               value: id,
                               child: Text(name.toString()),
                             );
@@ -436,7 +440,7 @@ class _TambahJadwalAbsenMapelScreenState
                         ),
                         const SizedBox(height: 16),
 
-                        // Jam Ke (Tanpa Sesi Khusus, Hanya Jam 1 - 8)
+                        // Jam Ke
                         DropdownButtonFormField<int>(
                           decoration: InputDecoration(
                             labelText: 'Jam Ke',
@@ -452,9 +456,7 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          initialValue: listJamKe.contains(selectedJamKe)
-                              ? selectedJamKe
-                              : null,
+                          value: selectedJamKe,
                           items: listJamKe.map((jam) {
                             return DropdownMenuItem<int>(
                               value: jam,
