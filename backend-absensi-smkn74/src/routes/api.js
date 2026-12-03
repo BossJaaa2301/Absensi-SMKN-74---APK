@@ -296,12 +296,156 @@ router.delete('/students/:id', verifyAdmin, async (req, res) => {
 });
 
 // ============================================================
-// 3. ROUTE MANAJEMEN GURU (ADMIN) - DIPERBAIKI POSISINYA
+// 3. ROUTE MANAJEMEN GURU (ADMIN)
 // ============================================================
 router.post('/admin/teachers', verifyAdmin, addTeacher);
 router.get('/admin/teachers', verifyAdmin, getAllTeachers);
 router.put('/admin/teachers/:id', verifyAdmin, updateTeacher);
 router.delete('/admin/teachers/:id', verifyAdmin, deleteTeacher);
+
+// ============================================================
+// 3.1. ROUTE GURU BK (BIMBINGAN KONSELING) - TABEL `teacher_bk`
+// ============================================================
+router.get('/teacher-bk/classes', async (req, res) => {
+  try {
+    const [classes] = await db.query('SELECT * FROM classes ORDER BY name ASC');
+    return res.status(200).json({ success: true, data: classes });
+  } catch (error) {
+    console.error('❌ Error Get BK Classes:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/teacher-bk/class/:classId/students', async (req, res) => {
+  try {
+    const { classId } = req.params;
+    const [students] = await db.query(
+      'SELECT * FROM students WHERE class_id = ? ORDER BY name ASC', 
+      [classId]
+    );
+    return res.status(200).json({ success: true, data: students });
+  } catch (error) {
+    console.error('❌ Error Get BK Students by Class:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/teacher-bk/student/:studentId/details', async (req, res) => {
+  try {
+    const { studentId } = req.params;
+    
+    // Ambil data siswa & kelas
+    const [studentRows] = await db.query(
+      `SELECT students.*, classes.name AS class_name 
+       FROM students 
+       JOIN classes ON students.class_id = classes.id 
+       WHERE students.id = ?`, 
+      [studentId]
+    );
+
+    if (studentRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Siswa tidak ditemukan' });
+    }
+
+    const student = studentRows[0];
+
+    // 1. Ambil catatan manual dari tabel teacher_bk
+    const [bkRecords] = await db.query(
+      `SELECT id, student_id, category, DATE_FORMAT(date, '%Y-%m-%d') AS date, time, status, title, point, action_taken, notes FROM teacher_bk WHERE student_id = ? ORDER BY date DESC`, 
+      [studentId]
+    );
+
+    // 2. Ambil data Kehadiran otomatis dari tabel attendances
+    const [attendanceRows] = await db.query(
+      `SELECT id, DATE_FORMAT(date, '%Y-%m-%d') AS date, status, check_in_time, check_out_time, notes 
+       FROM attendances 
+       WHERE user_id = ? OR user_id IN (SELECT id FROM users WHERE nis_nip = ?)
+       ORDER BY date DESC`,
+      [studentId, student.nis]
+    );
+
+    const normalAttendances = [];
+    const systemLates = [];
+
+    attendanceRows.forEach(att => {
+      const notesStr = (att.notes || '').toLowerCase();
+      const isLate = notesStr.includes('terlambat') || notesStr.includes('lewat');
+      
+      const recordItem = {
+        id: att.id,
+        category: isLate ? 'Keterlambatan' : 'Kehadiran',
+        title: isLate ? 'Keterlambatan / Terlambat Masuk' : `Status: ${att.status.toUpperCase()}`,
+        date: att.date,
+        time: att.check_in_time,
+        status: att.status,
+        notes: `Masuk: ${att.check_in_time ? att.check_in_time.toString().substring(0, 5) : '-'} | Keluar: ${att.check_out_time ? att.check_out_time.toString().substring(0, 5) : '-'}
+${att.notes || ''}`,
+        action_taken: 'Sistem Absensi Otomatis'
+      };
+
+      if (isLate) {
+        systemLates.push(recordItem);
+      } else {
+        normalAttendances.push(recordItem);
+      }
+    });
+
+    // Gabungkan data kehadiran sistem dengan catatan BK kategori Kehadiran
+    const attendances = [
+      ...normalAttendances,
+      ...bkRecords.filter(r => r.category === 'Kehadiran')
+    ];
+
+    const lates = [
+      ...systemLates,
+      ...bkRecords.filter(r => r.category === 'Keterlambatan')
+    ];
+
+    const violations = bkRecords.filter(r => r.category === 'Pelanggaran');
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        student,
+        attendances,
+        lates,
+        violations
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error Get BK Student Details:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/teacher-bk/student/:studentId/record', async (req, res) => {
+  try {
+    const { studentId } = req.params;
+    const { category, date, time, status, title, point, action_taken, notes } = req.body;
+
+    await db.query(
+      `INSERT INTO teacher_bk 
+       (student_id, category, date, time, status, title, point, action_taken, notes, created_at, updated_at) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+      [
+        studentId, 
+        category, 
+        date, 
+        time || null, 
+        status || null, 
+        title || null, 
+        point || 0, 
+        action_taken || null, 
+        notes || null
+      ]
+    );
+
+    return res.status(201).json({ success: true, message: 'Catatan BK berhasil ditambahkan' });
+  } catch (error) {
+    console.error('❌ Error Store BK Record:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
 
 // ============================================================
 // 4. ROUTE ADMIN DASHBOARD & REKAP
@@ -571,6 +715,9 @@ router.post('/admin/students', verifyAdmin, async (req, res) => {
   }
 });
 
+// ============================================================
+// PERBAIKAN ENDPOINT UPDATE SISWA (MENGHINDARI EROR DUPLIKAT)
+// ============================================================
 router.put('/admin/students/:id', verifyAdmin, async (req, res) => {
   const connection = await db.getConnection();
   try {
@@ -579,29 +726,66 @@ router.put('/admin/students/:id', verifyAdmin, async (req, res) => {
     const studentId = sanitizeInput(req.params.id);
     const nis = sanitizeInput(String(req.body.nis || req.body.nis_nip || ''));
     const name = sanitizeInput(String(req.body.name || ''));
+    const email = sanitizeInput(String(req.body.email || ''));
     const password = String(req.body.password || '');
     const class_id = sanitizeInput(String(req.body.class_id || ''));
 
     if (!studentId || !nis || !name || !class_id) {
+      await connection.rollback();
       connection.release();
       return res.status(400).json({ success: false, message: 'ID, NIS, Nama, dan Kelas wajib diisi!' });
     }
 
+    // 1. Ambil data siswa lama untuk mengetahui NIS lama
+    const [oldStudentRows] = await connection.query('SELECT * FROM students WHERE id = ?', [studentId]);
+    if (oldStudentRows.length === 0) {
+      await connection.rollback();
+      connection.release();
+      return res.status(404).json({ success: false, message: 'Data siswa tidak ditemukan.' });
+    }
+    const oldNis = oldStudentRows[0].nis;
+
+    // 2. Cek duplikasi NIS (pastikan NIS baru tidak dipakai siswa lain selain ID ini)
+    const [dupStudent] = await connection.query(
+      'SELECT id FROM students WHERE nis = ? AND id != ?',
+      [nis, studentId]
+    );
+    if (dupStudent.length > 0) {
+      await connection.rollback();
+      connection.release();
+      return res.status(400).json({ success: false, message: 'NIS sudah digunakan oleh siswa lain.' });
+    }
+
+    // 3. Cek duplikasi Email (jika diisi dan dipakai pengguna lain)
+    if (email) {
+      const [dupEmail] = await connection.query(
+        'SELECT id FROM users WHERE email = ? AND nis_nip != ?',
+        [email, oldNis]
+      );
+      if (dupEmail.length > 0) {
+        await connection.rollback();
+        connection.release();
+        return res.status(400).json({ success: false, message: 'Email sudah terdaftar oleh pengguna lain.' });
+      }
+    }
+
+    // 4. Update tabel students
     await connection.query(
       'UPDATE students SET nis = ?, name = ?, class_id = ? WHERE id = ?',
       [nis, name, class_id, studentId]
     );
 
+    // 5. Update tabel users menggunakan target spesifik `nis_nip = oldNis` (Tanpa OR)
     if (password && password.trim() !== '') {
       const hashedPassword = await bcrypt.hash(password, 10);
       await connection.query(
-        'UPDATE users SET nis_nip = ?, name = ?, password = ?, class_id = ? WHERE id = ? OR nis_nip = ?',
-        [nis, name, hashedPassword, class_id, studentId, nis]
+        'UPDATE users SET nis_nip = ?, name = ?, email = ?, password = ?, class_id = ? WHERE nis_nip = ?',
+        [nis, name, email || null, hashedPassword, class_id, oldNis]
       );
     } else {
       await connection.query(
-        'UPDATE users SET nis_nip = ?, name = ?, class_id = ? WHERE id = ? OR nis_nip = ?',
-        [nis, name, class_id, studentId, nis]
+        'UPDATE users SET nis_nip = ?, name = ?, email = ?, class_id = ? WHERE nis_nip = ?',
+        [nis, name, email || null, class_id, oldNis]
       );
     }
 
@@ -610,7 +794,7 @@ router.put('/admin/students/:id', verifyAdmin, async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Data siswa berhasil diperbarui!',
+      message: 'Data siswa dan akun login berhasil diperbarui!',
     });
 
   } catch (error) {
@@ -619,7 +803,7 @@ router.put('/admin/students/:id', verifyAdmin, async (req, res) => {
     console.error('❌ Error Update Siswa:', error);
     
     if (error.code === 'ER_DUP_ENTRY') {
-      return res.status(400).json({ success: false, message: 'NIS sudah terdaftar di sistem!' });
+      return res.status(400).json({ success: false, message: 'NIS atau Email sudah terdaftar di sistem!' });
     }
     
     return res.status(500).json({ success: false, message: 'Gagal memperbarui data siswa di server.', error: error.message });

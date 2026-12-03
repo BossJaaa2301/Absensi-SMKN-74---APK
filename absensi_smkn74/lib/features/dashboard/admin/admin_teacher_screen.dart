@@ -135,7 +135,7 @@ class _AdminTeacherScreenState extends State<AdminTeacherScreen> {
                     ),
                     const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
-                      value: selectedGender,
+                      initialValue: selectedGender,
                       decoration: InputDecoration(
                         labelText: 'Jenis Kelamin',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),

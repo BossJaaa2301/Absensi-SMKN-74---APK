@@ -105,7 +105,7 @@ class _PicketDashboardScreenState extends State<PicketDashboardScreen>
       final uniqueRawList = rawList.where((item) {
         final userId = item['student_id']?.toString() ?? item['user_id']?.toString() ?? '';
         final nisn = item['nisn']?.toString() ?? item['nis_nip']?.toString() ?? '';
-        final uniqueKey = '${userId}_${nisn}';
+        final uniqueKey = '${userId}_$nisn';
         
         if (seen.contains(uniqueKey)) {
           return false; // Abaikan data duplikat

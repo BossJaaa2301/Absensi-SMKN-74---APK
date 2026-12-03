@@ -75,6 +75,9 @@ const loginAdminOrUser = async (req, res) => {
     if (user.role === 'admin') {
       majorText = 'Administrator Sistem';
       classNameText = 'Full Access';
+    } else if (user.role === 'bk') {
+      majorText = 'Guru Bimbingan Konseling';
+      classNameText = 'Manajemen & Rekap Siswa';
     } else if (user.role === 'piket' || user.role === 'guru_piket') {
       majorText = 'Dewan Guru / Guru Piket';
       classNameText = 'Monitoring Harian';

@@ -130,7 +130,7 @@ class _ManageTeacherAttendanceSchedulesScreenState
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
-                        value: selectedTeacherId,
+                        initialValue: selectedTeacherId,
                         isExpanded: true,
                         decoration: InputDecoration(
                           border: OutlineInputBorder(
@@ -163,7 +163,7 @@ class _ManageTeacherAttendanceSchedulesScreenState
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
-                        value: selectedClassId,
+                        initialValue: selectedClassId,
                         isExpanded: true,
                         decoration: InputDecoration(
                           border: OutlineInputBorder(
@@ -196,7 +196,7 @@ class _ManageTeacherAttendanceSchedulesScreenState
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
-                        value: selectedDay,
+                        initialValue: selectedDay,
                         decoration: InputDecoration(
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),

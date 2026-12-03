@@ -8,6 +8,8 @@ import '../dashboard/siswa/student_dashboard.dart';
 import '../dashboard/admin/admin_dashboard.dart';
 import '../dashboard/guru/teacher_dashboard.dart';
 import '../dashboard/piket/picket_dashboard_screen.dart';
+// Impor halaman Dashboard Guru BK
+import '../dashboard/guru_bk/views/teacher_bk_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -112,6 +114,9 @@ class _LoginScreenState extends State<LoginScreen>
       Widget targetDashboard;
       if (role == 'admin') {
         targetDashboard = AdminDashboard(userData: userData);
+      } else if (role == 'bk') {
+        // === TAMBAHAN KONDISI KHUSUS GURU BK ===
+        targetDashboard = TeacherBkScreen(userData: userData);
       } else if (role == 'piket' || role == 'guru_piket') {
         targetDashboard = PicketDashboardScreen(userData: userData);
       } else if (role == 'guru' || role == 'teacher') {

@@ -343,6 +343,7 @@ class _TambahJadwalAbsenMapelScreenState
 
                         // Pilih Kelas (Konsisten menggunakan String ID)
                         DropdownButtonFormField<String>(
+                          initialValue: selectedKelasId,
                           decoration: InputDecoration(
                             labelText: 'Pilih Kelas',
                             prefixIcon: const Icon(
@@ -357,7 +358,6 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          value: selectedKelasId,
                           items: _listKelas.map((kelas) {
                             final id = (kelas['id'] ?? kelas['kelas_id']).toString();
                             final name =
@@ -374,6 +374,7 @@ class _TambahJadwalAbsenMapelScreenState
 
                         // Hari (Hanya Senin s.d. Jumat)
                         DropdownButtonFormField<String>(
+                          initialValue: selectedHari,
                           decoration: InputDecoration(
                             labelText: 'Hari (Senin - Jumat)',
                             prefixIcon: const Icon(
@@ -388,7 +389,6 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          value: selectedHari,
                           items: listHari.map((hari) {
                             return DropdownMenuItem<String>(
                               value: hari,
@@ -402,6 +402,7 @@ class _TambahJadwalAbsenMapelScreenState
 
                         // Guru Pengajar (Konsisten menggunakan String ID)
                         DropdownButtonFormField<String>(
+                          initialValue: selectedGuruId,
                           decoration: InputDecoration(
                             labelText: 'Guru Pengajar (Untuk Absen Mapel)',
                             prefixIcon: const Icon(
@@ -416,7 +417,6 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          value: selectedGuruId,
                           items: _listGuru.map((guru) {
                             final id = (guru['user_id'] ?? guru['id']).toString();
                             final name = guru['name'] ?? guru['nama'] ?? '';
@@ -442,6 +442,7 @@ class _TambahJadwalAbsenMapelScreenState
 
                         // Jam Ke
                         DropdownButtonFormField<int>(
+                          initialValue: selectedJamKe,
                           decoration: InputDecoration(
                             labelText: 'Jam Ke',
                             prefixIcon: const Icon(
@@ -456,7 +457,6 @@ class _TambahJadwalAbsenMapelScreenState
                               vertical: 14,
                             ),
                           ),
-                          value: selectedJamKe,
                           items: listJamKe.map((jam) {
                             return DropdownMenuItem<int>(
                               value: jam,

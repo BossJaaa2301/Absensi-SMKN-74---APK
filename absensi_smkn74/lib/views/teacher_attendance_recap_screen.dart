@@ -492,7 +492,7 @@ class _TeacherAttendanceRecapScreenState extends State<TeacherAttendanceRecapScr
                     color: Colors.white,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
+                        color: Colors.black.withValues(alpha: 0.04),
                         blurRadius: 6,
                         offset: const Offset(0, 3),
                       ),
@@ -502,7 +502,7 @@ class _TeacherAttendanceRecapScreenState extends State<TeacherAttendanceRecapScr
                     children: [
                       // Dropdown Pilih Kelas
                       DropdownButtonFormField<int>(
-                        value: _selectedClassId,
+                        initialValue: _selectedClassId,
                         decoration: InputDecoration(
                           labelText: 'Pilih Kelas',
                           prefixIcon: const Icon(Icons.school_rounded, color: Color(0xFF1E3A8A), size: 20),
@@ -583,7 +583,7 @@ class _TeacherAttendanceRecapScreenState extends State<TeacherAttendanceRecapScr
                       borderRadius: BorderRadius.circular(14),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF1E3A8A).withOpacity(0.18),
+                          color: const Color(0xFF1E3A8A).withValues(alpha: 0.18),
                           blurRadius: 8,
                           offset: const Offset(0, 4),
                         ),
@@ -606,7 +606,7 @@ class _TeacherAttendanceRecapScreenState extends State<TeacherAttendanceRecapScr
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
+                                color: Colors.white.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
@@ -699,9 +699,9 @@ class _TeacherAttendanceRecapScreenState extends State<TeacherAttendanceRecapScr
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                                 decoration: BoxDecoration(
-                                                  color: statusColor.withOpacity(0.12),
+                                                  color: statusColor.withValues(alpha: 0.12),
                                                   borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: statusColor.withOpacity(0.35)),
+                                                  border: Border.all(color: statusColor.withValues(alpha: 0.35)),
                                                 ),
                                                 child: Text(
                                                   displayStatus,
@@ -906,9 +906,9 @@ class _TeacherAttendanceRecapScreenState extends State<TeacherAttendanceRecapScr
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(
-            color: color.withOpacity(0.08),
+            color: color.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color.withOpacity(0.3)),
+            border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
           child: Text(count, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
         ),

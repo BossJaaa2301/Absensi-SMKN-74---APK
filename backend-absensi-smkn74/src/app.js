@@ -14,8 +14,11 @@ const apiRoutes = require('./routes/api');
 const kbmRoutes = require('./routes/kbm.routes'); 
 const studentRoutes = require('./routes/student.routes'); 
 const teacherAttendanceScheduleRoutes = require('./routes/teacher-attendance-schedule.routes');
-// PERBAIKAN: Mengarah tepat ke file teacher.routes.js
 const teacherRoutes = require('./routes/teacher.routes'); 
+
+// PERBAIKAN: Mengarah tepat ke file teacher_bk_routes.js (sesuai struktur file Anda)
+const teacherBkRoutes = require('./routes/teacher_bk_routes'); 
+
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
@@ -89,12 +92,18 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1', leaveRoutes); 
+app.use('/api/v1/teacher-bk', teacherBkRoutes);
+app.use('/teacher-bk', teacherBkRoutes);
 app.use('/api/v1', apiRoutes); 
 app.use('/api/v1', kbmRoutes); 
 app.use('/api/v1', studentRoutes); 
 app.use('/api/v1', teacherAttendanceScheduleRoutes);
 // Mendaftarkan route guru dengan prefix /api/v1/teacher
 app.use('/api/v1/teacher', teacherRoutes); 
+
+// Mendaftarkan route Teacher BK (Pelanggaran Siswa)
+ 
+
 // Fallback root & api prefix agar request Dio dengan variasi path tetap dapat diakses
 app.use('/api', apiRoutes);
 app.use('/teacher', teacherRoutes);

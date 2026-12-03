@@ -444,11 +444,7 @@ class _TeacherSubjectAttendanceScreenState
         ? _dayOrder
         : _dayOrder.where((d) => d == _selectedDayFilter).toList();
 
-    return WillPopScope(
-      onWillPop: () async {
-        // Sebelum kembali, pastikan state disinkronkan kembali jika diperlukan
-        return true;
-      },
+    return PopScope(
       child: Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
         appBar: AppBar(
